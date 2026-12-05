@@ -1,0 +1,13 @@
+# File Map
+- `database_setup.sql` — Phase 1 consolidated SQL (executed by owner).
+- `phase2_customer_migration.sql` — Phase 2 additive SQL migration (generated, awaiting owner execution).
+- `SUPABASE_SETUP.md` — Manual Supabase setup & verification runbook for Phase 1 & Phase 2.
+- `.env.example`, `.gitignore`, `package.json`, `vite.config.js`, `eslint.config.js`, `index.html`, `src/index.css`, `public/yuva-mart-logo.png`.
+- `src/lib/` — `supabase.js`, `constants.js`, `formatters.js`, `audit.js`.
+- `src/context/` — `AuthContext.jsx` (Admin RBAC), `CustomerAuthContext.jsx`, `CartContext.jsx`, `WishlistContext.jsx`, `RecentlyViewedContext.jsx`, `ToastContext.jsx`.
+- `src/components/ui/` — Phase 1 Admin UI primitives (`AdminLayout.jsx`, `ProtectedRoute.jsx`, `PermissionGate.jsx`, `PageHeader.jsx`, `StatCard.jsx`, `DataTable.jsx`, `SearchFilterBar.jsx`, `FormField.jsx`, `ConfirmDialog.jsx`, `StatusBadge.jsx`, `ImageUploader.jsx`, `States.jsx`).
+- `src/components/storefront/` — `StorefrontLayout.jsx`, `ProductCard.jsx`, `ProductImage.jsx`, `QuickViewModal.jsx`, `CartDrawer.jsx`, `CustomerProtectedRoute.jsx`.
+- `src/services/` — Admin services (`dashboardService.js`, `catalogService.js`, `supplierService.js`, `pricingService.js`, `promotionService.js`, `orderService.js`, `customerService.js`, `contentSettingsService.js`) + Customer service (`storefrontService.js`).
+- `src/pages/` — Admin pages (`LoginPage.jsx`, `DashboardPage.jsx`, `ProductsPage.jsx`, `ProductFormPage.jsx`, `BrandsPage.jsx`, `CategoriesPage.jsx`, `SuppliersPage.jsx`, `SupplierAvailabilityPage.jsx`, `PricingPage.jsx`, `PromotionsPage.jsx`, `OrdersPage.jsx`, `OrderDetailPage.jsx`, `CustomersPage.jsx`, `BannersPage.jsx`, `TaxSettingsPage.jsx`, `ShippingSettingsPage.jsx`, `StaffAccessPage.jsx`, `NotificationsPage.jsx`, `AuditLogsPage.jsx`, `BusinessSettingsPage.jsx`).
+- `src/pages/storefront/` — `HomePage.jsx`, `ShopPage.jsx`, `ProductDetailPage.jsx`, `CartPage.jsx`, `WishlistPage.jsx`, `CheckoutPage.jsx`, `CustomerAuthPages.jsx`, `AccountPage.jsx`, `CustomerOrderDetailPage.jsx`, `TrackOrderPage.jsx`, `SupportAndPolicyPages.jsx`.
+- Tests: `src/lib/formatters.test.js`, `src/pages/LoginPage.test.jsx`, `src/services/storefrontService.test.js`, `src/pages/storefront/CustomerAuthPages.test.jsx`, `src/components/storefront/AdminAccessControl.test.jsx`, `src/components/storefront/ProductImage.test.jsx`.

@@ -1,0 +1,11 @@
+# Project Context — Yuva Mart
+- Brand: Yuva Mart. Tagline: Shop Smart. Live Better.
+- Palette: Orange `#FF6500`, White `#FFFFFF`, Charcoal `#222222`, Light Grey `#F7F7F7`.
+- Initial region: Karnataka, India (Udupi, Manipal, Mangaluru, Bengaluru and other serviceable areas); currency INR (`₹`); language English.
+- Business: multi-brand, single-retailer storefront; supplier-direct fulfilment initially; no own stock planned at launch. Suppliers are not marketplace sellers, and brands are distinct from suppliers.
+- Categories seeded: Electronics; Fashion; Home & Kitchen; Beauty; Sports & Fitness; Grocery; Toys & Games; Books & Stationery; Automotive; Bags & Accessories (10 main categories + 29 subcategories).
+- Approved Stack: React 19, Vite 6, JavaScript, HTML/CSS, Tailwind CSS v4, Supabase (Auth, PostgreSQL, RLS, Storage), Vitest + Testing Library.
+- Phase 1 (Admin Panel): Operational dashboard, catalogue, brands, categories, suppliers, availability, pricing, promotions, orders, customers, banners, tax/shipping foundations, audit & business settings (`/admin/*`, `/admin/login`).
+- Phase 2 (Customer Storefront): Responsive customer shopping website (`/`), category/subcategory PLPs, PDPs with gallery/zoom/variants/PIN checker/reviews, global search suggestions, persistent guest+auth cart & wishlist, customer auth & account/addresses, server-validated checkout & coupons (non-payment boundary `payment_status = 'pending'`), order tracking/requests, support, and newsletter.
+- Explicitly Excluded from Phase 2: Staff portal, Razorpay/payment gateway integration or webhooks, courier/supplier APIs, marketplace seller features, mobile apps, Kannada/Hindi UI, and agent SQL execution.
+- Source hierarchy: `ref/PROJECT_OVERVIEW.md` for business; `ref/DESIGN.md` for adaptable visual inspiration; `ref/T_YUVA.png` for logo; `.ai/DECISIONS.md` for approved decisions; actual repository for implementation facts.

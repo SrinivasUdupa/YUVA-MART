@@ -1,0 +1,16 @@
+# Current State
+- Phase: Phase 2 — Customer Website, Unified Login & Admin Button RBAC Active.
+- Database SQL status:
+  - Phase 1 `database_setup.sql`: **executed by owner in Supabase** (42 RLS-enabled tables, 39 seeded categories, `owner_admin` active for `snivasa61@gmail.com`).
+  - Phase 2 `phase2_customer_migration.sql`: **executed in Supabase** (7 customer tables, public active-only catalogue RLS, and 11 customer/storefront functions). **Note (`ISSUE-006`)**: `validate_coupon_and_calculate_quote` in `phase2_customer_migration.sql` was updated locally to fix `55000: record "v_coupon" is not assigned yet` and needs to be re-run in Supabase SQL Editor.
+- Completed:
+  - Implemented unified login flow with DB-verified RBAC (`AuthContext.jsx` + `StorefrontLayout.jsx` `#FF6500` **Admin Panel** button visible only to active database admins, removed unconditional public footer admin link, unified `/login` redirect in `ProtectedRoute.jsx`).
+  - Resolved `403` Supabase logout issue via `safeSupabaseSignOut()` in `src/lib/supabase.js` (session check, expiry handling, local-scope revocation, single-flight deduplication).
+  - Resolved missing storefront products: published all `256` valid products to `'active'`, verified all `256` Storage image URLs (`HTTP 200`), linked `256` `in_stock` `supplier_products` rows under `YM-SUP-PRIMARY`, fixed `/category/:slug` loading race and brand search/sorting/pagination in `ShopPage.jsx` & `storefrontService.js`, added `<ProductImage />` placeholder component, and added one-click Publish/Unpublish in `ProductsPage.jsx`.
+  - Updated `CartPage.jsx` (`Promise.allSettled` + display subtotal fallback), `CartContext.jsx`, `WishlistContext.jsx`, and `RecentlyViewedContext.jsx`.
+  - Reduced catalogue from `256` to `50` active products (`5` per populated category across all `10` populated categories), backed up full pre-cleanup records to scratch, removed `206` unreferenced excess products and `237` unused Storage objects, and verified `50/50` unique SHA-256 image hashes (`HTTP 200`) with `in_stock` `supplier_products` mappings.
+  - Added integration tests (`AdminAccessControl.test.jsx`, `ProductImage.test.jsx`); verified `npm run lint` (0 errors, 7 warnings), `npm test` (6 files, 18/18 passed), and `npm run build`.
+- Pending Owner Manual Actions in Supabase:
+  - Re-run `validate_coupon_and_calculate_quote` from `phase2_customer_migration.sql` in Supabase Dashboard -> SQL Editor to fix `55000: record "v_coupon" is not assigned yet` for live checkout/coupon RPC validation.
+  - Review/replace `YM-SUP-PRIMARY` (`Yuva Mart Primary Partner`) with actual supplier details in `/admin/suppliers`, and configure shipping PIN codes / GST settings / support contact email & phone in `/admin`.
+- Working-tree status: Local Phase 1 + Phase 2 + bug-fix files in initialized Git repo; `.env.local` ignored.

@@ -1,0 +1,15 @@
+# Development Rules
+- Read `PROJECT_CONTEXT.md`, `CURRENT_STATE.md`, `DEVELOPMENT_RULES.md`, and `TASKS.md` at the start of every session.
+- Inspect Git status and actual files before editing; preserve user changes.
+- Phase 1 Approved Stack: React, Vite, JavaScript, HTML/CSS, Tailwind CSS, Supabase (Auth, PostgreSQL, RLS, Storage). Do not introduce TypeScript, Next.js, or another backend without owner approval.
+- Browser code may contain ONLY `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. NEVER expose `service_role` keys, secret keys, or DB passwords in `VITE_*`, source, Git, or built assets.
+- Keep all SQL consolidated in `database_setup.sql`; never create separate SQL files and never execute SQL on the owner's behalf.
+- Enable RLS on every `public` table; deny `anon` and non-admin `authenticated` users; enforce owner-only bootstrap via real Auth UUID.
+- Store money in PostgreSQL `numeric(12,2)` with explicit `INR` currency; never floating point.
+- Preserve immutable snapshots in `order_items`, `orders`, `invoices`, and `invoice_items`.
+- Keep customer storefront (`/`, `/login`, `/account`) strictly isolated from admin authorization (`/admin/*`, `/admin/login`); never trust browser cart prices/totals or grant admin access via customer registration.
+- Distinguish supplier-reported availability from owned warehouse stock (no owned stock ledger at launch).
+- Keep GST/tax, invoice series, and shipping rules inactive/unconfigured until owner and qualified Indian tax professional validate them.
+- Do not fabricate products, suppliers, orders, stock, reviews, or dashboard metrics.
+- Provide loading, empty, validation, error, success, and permission-denied states, keyboard support, labels, focus indicators, and `prefers-reduced-motion` support.
+- Update all affected `.ai/` docs and record actual test/build output before stopping.
