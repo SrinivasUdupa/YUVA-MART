@@ -85,9 +85,14 @@ export function TrackOrderPage() {
                 <h2 className="text-lg font-bold text-[#222222]">{result.order_number}</h2>
                 <p className="text-xs text-slate-500">Placed {formatDateTime(result.placed_at)}</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={result.order_status} />
                 <StatusBadge status={result.payment_status} />
+                {result.payment_status === 'demo_success' && (
+                  <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 uppercase">
+                    DEMO PAYMENT
+                  </span>
+                )}
               </div>
             </div>
 

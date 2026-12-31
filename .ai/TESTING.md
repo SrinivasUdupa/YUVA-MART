@@ -18,3 +18,7 @@
 - **`npm run build` (`vite build`):** Passed — production bundle built to `dist/` with lazy-loaded `/admin/*` chunks.
 - **Static Secret Scan (`dist/assets/*.js`):** Passed — 0 matches for `service_role`, `SUPABASE_SERVICE`, or `POSTGRES_PASSWORD`.
 - **Pending Live Phase 2 E2E (Awaiting Owner SQL Execution):** Execute `phase2_customer_migration.sql`, publish active test products/availability, then verify the 20-step customer checkout/coupon/PIN/RLS journey against live Supabase.
+
+## Phase 3 (Step 8) Verification (2026-12-10)
+- **`CheckoutPayment.test.jsx`:** Covers empty cart, payment method requirement, Cash on Delivery flow, official Razorpay Test Mode checkout + verification, cancellation/failure redirect without clearing cart, `rzp_live_` key blocking, Checkout/Webhook HMAC-SHA256 signature verification, CORS allowlist (`VITE_APP_URL`), GST CGST+SGST & COD fee display, disabled COD eligibility, `InvoicePrintModal` (`TAX INVOICE` vs `ORDER RECEIPT`), and Admin revenue exclusion of `paid_test`, `demo_success`, and `pending` COD orders.
+- **Pending Live E2E:** Run `phase3_complete_migration.sql` in Supabase SQL Editor, configure Vercel server env vars, and test live Razorpay Test Mode + COD + Invoice generation on `https://yuva-mart.vercel.app`.

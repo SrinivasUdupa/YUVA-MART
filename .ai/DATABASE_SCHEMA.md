@@ -1,18 +1,20 @@
 # Database Schema
-- **Phase 1 (`database_setup.sql`):** Executed by owner in Supabase (42 RLS-enabled tables, 39 seeded categories/subcategories, `owner_admin` bootstrapped, `product-images` bucket active).
-- **Phase 2 (`phase2_customer_migration.sql`):** Generated, **awaiting owner execution** in Supabase SQL Editor.
+- **Phase 1 (`database_setup.sql`):** Executed by owner in Supabase (42 RLS-enabled tables).
+- **Phase 2 (`phase2_customer_migration.sql` & `phase2_checkout_payment_fix.sql`):** Executed in Supabase (`validate_coupon_and_calculate_quote` fixed; `demo_success` + `place_customer_order` live).
+- **Phase 3 (`phase3_complete_migration.sql`):** Generated, **awaiting owner execution** in Supabase SQL Editor.
 
-## Phase 2 Additive Schema (`phase2_customer_migration.sql`)
-1. **New Tables (7 tables, all RLS-enabled):**
-   - `carts`, `cart_items` (unique product/variant lines, quantity 1–50)
-   - `wishlists`, `wishlist_items` (unique product/variant lines)
-   - `product_reviews` (rating 1–5, `is_verified_purchase`, `moderation_status`: `pending`/`approved`/`rejected`, unique `(product_id, customer_id)`)
-   - `support_requests` (`customer_id` nullable, `order_number`, `name`, `email`, `subject`, `message`, `status`)
-   - `newsletter_subscribers` (`email` unique, `consent_accepted`, `is_active`)
-2. **Scoped Public & Customer RLS Policies:**
-   - Public `SELECT` strictly limited to `status = 'active'` on `brands`, `categories`, `products`, `product_variants`, `product_options`, `product_option_values`, `variant_option_values`, `product_images`, schedule-active `banners`/`promotions`, `serviceable_pincodes`, and `moderation_status = 'approved'` on `product_reviews`.
-   - Customer self-service CRUD strictly scoped via `auth_user_id = auth.uid()` and `public.current_customer_id()` on `customers`, `customer_addresses`, `carts`, `cart_items`, `wishlists`, `wishlist_items`; read-only self-service `SELECT` on `orders`, `order_items`, `order_status_history`, `shipments`, `shipment_tracking_events`, `order_requests`.
-   - `suppliers`, `supplier_products` (`wholesale_cost`), `admin_profiles`, `roles`, `user_roles`, and `audit_logs` remain strictly inaccessible to `anon` and customers.
-3. **Trusted `SECURITY DEFINER` RPCs (`SET search_path = public, pg_temp`):**
-   - `get_public_store_config()`, `get_public_product_availability(uuid[])`, `get_public_product_ratings(uuid[])`, `get_public_active_coupons()`, `check_pincode_serviceability(text)`, `validate_coupon_and_calculate_quote(jsonb, text, text, text)`, `place_customer_order(...)` (sets `payment_status = 'pending'`, writes immutable `order_items` snapshots + `supplier_cost_snapshot`, increments coupon `used_count`, clears DB cart), `lookup_guest_order(text, text)`, `submit_product_review(...)`, `submit_customer_order_request(...)`.
-4. **Rollback Strategy:** All Phase 2 tables/functions/policies are purely additive and can be dropped independently without altering Phase 1 tables or data.
+## Phase 3 Additive Schema (`phase3_complete_migration.sql`)
+1. **Enum Extension (Step 1 standalone):**
+   - `ALTER TYPE public.payment_status ADD VALUE IF NOT EXISTS 'paid_test';`
+2. **Orders & Payment Records (`orders`, `order_payment_records`):**
+   - `orders`: `idempotency_key` (unique partial index), `payment_mode`, `payment_method`, `razorpay_order_id` (unique partial index), `razorpay_payment_id`, `transaction_reference`, `cod_charge_amount`.
+   - `order_payment_records`: `payment_mode`, `payment_method`, `gateway_provider`, `razorpay_order_id`, `razorpay_payment_id`, `razorpay_signature_verified`, `webhook_event_id` (unique partial index), `metadata`.
+3. **Settings & Tax Extensions:**
+   - `store_settings`: `cod_min_order_inr`, `cod_max_order_inr`, `cod_charge_inr`, `razorpay_mode` (`'test' | 'live'`).
+   - `serviceable_pincodes`: `cod_allowed`.
+   - `tax_settings`: `tax_pricing_mode` (`'exclusive' | 'inclusive'`), `shipping_tax_enabled`, `shipping_tax_rate`.
+   - `product_variants`: `tax_category_id`.
+   - `invoices`: `shipping_amount`, `cod_charge_amount`, plus customer read-only RLS policies on `invoices` and `invoice_items`.
+4. **Updated & New `SECURITY DEFINER` RPCs:**
+   - `get_public_store_config()`, `validate_coupon_and_calculate_quote(jsonb, text, text, text, text)` (inclusive/exclusive GST, CGST/SGST/IGST, shipping GST, COD rules/fee), `place_customer_order(...)`, `get_order_payment_status(uuid, text)`, `generate_order_invoice(uuid)`.
+5. **Rollback:** All columns are additive with safe defaults; functions can be restored to Phase 2 definitions independently.

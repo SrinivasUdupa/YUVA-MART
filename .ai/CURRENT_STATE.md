@@ -1,16 +1,14 @@
 # Current State
-- Phase: Phase 2 — Customer Website, Unified Login & Admin Button RBAC Active.
+- Phase: Phase 3 (Step 8) — Razorpay Test/Live Mode, Cash on Delivery (COD), Configurable GST (Inclusive/Exclusive), Immutable Invoices, Shipping Rules, and Production Configuration.
 - Database SQL status:
-  - Phase 1 `database_setup.sql`: **executed by owner in Supabase** (42 RLS-enabled tables, 39 seeded categories, `owner_admin` active for `snivasa61@gmail.com`).
-  - Phase 2 `phase2_customer_migration.sql`: **executed in Supabase** (7 customer tables, public active-only catalogue RLS, and 11 customer/storefront functions). **Note (`ISSUE-006`)**: `validate_coupon_and_calculate_quote` in `phase2_customer_migration.sql` was updated locally to fix `55000: record "v_coupon" is not assigned yet` and needs to be re-run in Supabase SQL Editor.
-- Completed:
-  - Implemented unified login flow with DB-verified RBAC (`AuthContext.jsx` + `StorefrontLayout.jsx` `#FF6500` **Admin Panel** button visible only to active database admins, removed unconditional public footer admin link, unified `/login` redirect in `ProtectedRoute.jsx`).
-  - Resolved `403` Supabase logout issue via `safeSupabaseSignOut()` in `src/lib/supabase.js` (session check, expiry handling, local-scope revocation, single-flight deduplication).
-  - Resolved missing storefront products: published all `256` valid products to `'active'`, verified all `256` Storage image URLs (`HTTP 200`), linked `256` `in_stock` `supplier_products` rows under `YM-SUP-PRIMARY`, fixed `/category/:slug` loading race and brand search/sorting/pagination in `ShopPage.jsx` & `storefrontService.js`, added `<ProductImage />` placeholder component, and added one-click Publish/Unpublish in `ProductsPage.jsx`.
-  - Updated `CartPage.jsx` (`Promise.allSettled` + display subtotal fallback), `CartContext.jsx`, `WishlistContext.jsx`, and `RecentlyViewedContext.jsx`.
-  - Reduced catalogue from `256` to `50` active products (`5` per populated category across all `10` populated categories), backed up full pre-cleanup records to scratch, removed `206` unreferenced excess products and `237` unused Storage objects, and verified `50/50` unique SHA-256 image hashes (`HTTP 200`) with `in_stock` `supplier_products` mappings.
-  - Added integration tests (`AdminAccessControl.test.jsx`, `ProductImage.test.jsx`); verified `npm run lint` (0 errors, 7 warnings), `npm test` (6 files, 18/18 passed), and `npm run build`.
-- Pending Owner Manual Actions in Supabase:
-  - Re-run `validate_coupon_and_calculate_quote` from `phase2_customer_migration.sql` in Supabase Dashboard -> SQL Editor to fix `55000: record "v_coupon" is not assigned yet` for live checkout/coupon RPC validation.
-  - Review/replace `YM-SUP-PRIMARY` (`Yuva Mart Primary Partner`) with actual supplier details in `/admin/suppliers`, and configure shipping PIN codes / GST settings / support contact email & phone in `/admin`.
-- Working-tree status: Local Phase 1 + Phase 2 + bug-fix files in initialized Git repo; `.env.local` ignored.
+  - `database_setup.sql`: **executed by owner in Supabase** (42 RLS-enabled tables, 39 seeded categories, `owner_admin` active for `snivasa61@gmail.com`).
+  - `phase2_customer_migration.sql` & `phase2_checkout_payment_fix.sql`: **executed in Supabase** (`validate_coupon_and_calculate_quote` fixed live; `demo_success` + `place_customer_order` verified live).
+  - `phase3_complete_migration.sql` (supersedes `phase3_razorpay_cod_migration.sql`): **generated, awaiting owner execution** in Supabase SQL Editor (`paid_test` enum value as Step 1, plus `razorpay_order_id`, `razorpay_payment_id`, `webhook_event_id`, `cod_charge_amount`, `tax_pricing_mode`, `shipping_tax_*`, `cod_min/max/charge`, `razorpay_mode`, `generate_order_invoice`, `get_order_payment_status`, and customer invoice RLS).
+- Completed in Codebase:
+  - Serverless Razorpay API (`api/razorpay/_lib.js`, `create-order.js`, `verify-payment.js`, `webhook.js`) with restricted CORS (`VITE_APP_URL` + localhost dev), `rzp_test_` / `razorpay_mode` enforcement, HMAC-SHA256 verification, Razorpay Payments API validation, webhook `webhook_event_id` deduplication, coupon `used_count` increment, cart clearing, automatic invoice generation, and Resend email + `notification_logs` recording.
+  - Storefront Checkout (`CheckoutPage.jsx`), official Razorpay SDK loader (`src/lib/razorpaySdk.js`), `/payment/success` (`PaymentSuccessPage.jsx`), `/payment/failure` (`PaymentFailurePage.jsx`) with same-order retry, COD eligibility/charges, and `InvoicePrintModal.jsx` on `CustomerOrderDetailPage.jsx`.
+  - Admin Panel upgrades: `BusinessSettingsPage.jsx` (COD policy, Razorpay mode, `invoice_settings` editor), `TaxSettingsPage.jsx` (inclusive/exclusive toggle, shipping GST, `tax_categories` & `tax_rates` CRUD, GST Summary Report), `ShippingSettingsPage.jsx` (`shipping_settings` editor + per-PIN `cod_allowed`), and `OrderDetailPage.jsx` (`Mark COD Collected` + `Generate / View Invoice`).
+- Pending Owner Manual Actions:
+  - Run Step 1 (`ALTER TYPE public.payment_status ADD VALUE IF NOT EXISTS 'paid_test';`) and Step 2 of `phase3_complete_migration.sql` in Supabase Dashboard -> SQL Editor.
+  - Configure server env vars in Vercel (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, optional `RESEND_API_KEY`, `EMAIL_FROM`, `RAZORPAY_LIVE_ENABLED=false`) and redeploy.
+  - Configure Razorpay Test Mode webhook (`https://yuva-mart.vercel.app/api/razorpay/webhook`) and confirm legal/GST/COD/shipping business values in `/admin`.

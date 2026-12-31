@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { isSupabaseConfigured, safeSupabaseSignOut, supabase } from '../lib/supabase';
+import { getAppBaseUrl, isSupabaseConfigured, safeSupabaseSignOut, supabase } from '../lib/supabase';
 
 const CustomerAuthContext = createContext(null);
 
@@ -53,6 +53,18 @@ export function CustomerAuthProvider({ children }) {
     if (reqId !== requestIdRef.current) return null;
 
     if (createErr) {
+      // Handle concurrent profile-creation race cleanly by re-fetching
+      if (createErr.code === '23505') {
+        const { data: existing } = await supabase
+          .from('customers')
+          .select('id, auth_user_id, full_name, email, phone, status, created_at')
+          .eq('auth_user_id', user.id)
+          .maybeSingle();
+        if (reqId === requestIdRef.current) {
+          setCustomerProfile(existing || null);
+        }
+        return existing || null;
+      }
       console.warn('Customer profile init skipped:', createErr.message);
       setCustomerProfile(null);
       return null;
@@ -102,12 +114,18 @@ export function CustomerAuthProvider({ children }) {
       if (!nextSession?.user) {
         requestIdRef.current += 1;
         setCustomerProfile(null);
+        setLoading(false);
         return;
       }
       if (userChanged) {
         setCustomerProfile(null);
+        setLoading(true);
       }
-      loadOrCreateCustomerProfile(nextSession.user).catch(() => {});
+      loadOrCreateCustomerProfile(nextSession.user)
+        .catch(() => {})
+        .finally(() => {
+          if (active) setLoading(false);
+        });
     });
 
     return () => {
@@ -118,28 +136,50 @@ export function CustomerAuthProvider({ children }) {
 
   const signUpCustomer = async ({ fullName, email, phone, password }) => {
     if (!supabase) throw new Error('Supabase is not configured.');
+    const normalizedEmail = email.trim().toLowerCase();
+    const redirectBase = getAppBaseUrl();
     const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
+      email: normalizedEmail,
       password,
       options: {
         data: {
           full_name: fullName.trim(),
           phone: phone?.trim() || null,
         },
-        emailRedirectTo: `${window.location.origin}/login`,
+        emailRedirectTo: `${redirectBase}/auth/callback`,
       },
     });
     if (error) throw error;
+    // Supabase returns a user with empty identities when email confirmation is on and the email already exists
+    if (data?.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      const dupErr = new Error(
+        'An account with this email already exists. Please sign in or reset your password.'
+      );
+      dupErr.code = 'user_already_exists';
+      throw dupErr;
+    }
     if (data?.user && data?.session) {
       await loadOrCreateCustomerProfile(data.user);
     }
     return data;
   };
 
+  const resendVerificationEmail = async (email) => {
+    if (!supabase) throw new Error('Supabase is not configured.');
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: email.trim().toLowerCase(),
+      options: {
+        emailRedirectTo: `${getAppBaseUrl()}/auth/callback`,
+      },
+    });
+    if (error) throw error;
+  };
+
   const signInCustomer = async (email, password) => {
     if (!supabase) throw new Error('Supabase is not configured.');
     const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
+      email: email.trim().toLowerCase(),
       password,
     });
     if (error) throw error;
@@ -180,7 +220,7 @@ export function CustomerAuthProvider({ children }) {
   const sendPasswordReset = async (email) => {
     if (!supabase) throw new Error('Supabase is not configured.');
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/reset-password`,
+      redirectTo: `${getAppBaseUrl()}/auth/callback?next=/reset-password`,
     });
     if (error) throw error;
   };
@@ -191,6 +231,15 @@ export function CustomerAuthProvider({ children }) {
     if (error) throw error;
   };
 
+  const refreshCustomerProfile = useCallback(
+    (overrideUser) => loadOrCreateCustomerProfile(overrideUser || session?.user),
+    [loadOrCreateCustomerProfile, session?.user]
+  );
+
+  const isEmailVerified = Boolean(
+    session?.user && (session.user.email_confirmed_at || session.user.confirmed_at)
+  );
+
   return (
     <CustomerAuthContext.Provider
       value={{
@@ -198,14 +247,16 @@ export function CustomerAuthProvider({ children }) {
         user: session?.user || null,
         customerProfile,
         isAuthenticated: Boolean(session?.user),
+        isEmailVerified,
         loading,
         signUpCustomer,
+        resendVerificationEmail,
         signInCustomer,
         signOutCustomer,
         updateCustomerProfile,
         sendPasswordReset,
         updateCustomerPassword,
-        refreshCustomerProfile: () => loadOrCreateCustomerProfile(session?.user),
+        refreshCustomerProfile,
       }}
     >
       {children}

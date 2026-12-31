@@ -3,7 +3,7 @@ import { useCustomerAuth } from '../../context/CustomerAuthContext';
 import { LoadingState } from '../ui/States';
 
 export function CustomerProtectedRoute({ children }) {
-  const { isAuthenticated, loading } = useCustomerAuth();
+  const { isAuthenticated, isEmailVerified, loading } = useCustomerAuth();
   const location = useLocation();
 
   if (loading) {
@@ -14,8 +14,8 @@ export function CustomerProtectedRoute({ children }) {
     );
   }
 
-  if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+  if (!isAuthenticated || !isEmailVerified) {
+    return <Navigate to="/login" state={{ from: location, needsVerification: isAuthenticated && !isEmailVerified }} replace />;
   }
 
   return children;

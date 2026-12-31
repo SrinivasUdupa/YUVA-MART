@@ -48,6 +48,8 @@ export const ORDER_STATUSES = [
 export const PAYMENT_STATUSES = [
   { value: 'unpaid', label: 'Unpaid' },
   { value: 'pending', label: 'Pending' },
+  { value: 'paid_test', label: 'Paid (Razorpay Test Mode)' },
+  { value: 'demo_success', label: 'Demo Success (No Real Money)' },
   { value: 'paid', label: 'Paid (Recorded)' },
   { value: 'partially_refunded', label: 'Partially Refunded' },
   { value: 'refunded', label: 'Refunded' },
@@ -88,6 +90,7 @@ export const STATUS_BADGE_META = {
   in_stock: { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', dot: 'bg-emerald-600' },
   delivered: { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', dot: 'bg-emerald-600' },
   paid: { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', dot: 'bg-emerald-600' },
+  paid_test: { bg: 'bg-blue-50', text: 'text-blue-800', border: 'border-blue-200', dot: 'bg-blue-600' },
   approved: { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', dot: 'bg-emerald-600' },
   completed: { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', dot: 'bg-emerald-600' },
 
@@ -101,6 +104,7 @@ export const STATUS_BADGE_META = {
 
   pending_review: { bg: 'bg-amber-50', text: 'text-amber-800', border: 'border-amber-200', dot: 'bg-amber-600' },
   pending: { bg: 'bg-amber-50', text: 'text-amber-800', border: 'border-amber-200', dot: 'bg-amber-600' },
+  demo_success: { bg: 'bg-amber-50', text: 'text-amber-900', border: 'border-amber-300', dot: 'bg-[#FF6500]' },
   under_review: { bg: 'bg-amber-50', text: 'text-amber-800', border: 'border-amber-200', dot: 'bg-amber-600' },
   low_stock: { bg: 'bg-amber-50', text: 'text-amber-800', border: 'border-amber-200', dot: 'bg-amber-600' },
   partially_dispatched: { bg: 'bg-amber-50', text: 'text-amber-800', border: 'border-amber-200', dot: 'bg-amber-600' },

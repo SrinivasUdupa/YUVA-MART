@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'react';
-import { getStoreAndInvoiceSettings, updateStoreSettings } from '../services/contentSettingsService';
+import { getStoreAndInvoiceSettings, updateInvoiceSettings, updateStoreSettings } from '../services/contentSettingsService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatusBadge } from '../components/ui/StatusBadge';
-import { ErrorState, LoadingState, UnconfiguredNotice } from '../components/ui/States';
-import { FormField, TextareaInput, TextInput } from '../components/ui/FormField';
+import { ErrorState, LoadingState } from '../components/ui/States';
+import { FormField, SelectInput, TextareaInput, TextInput } from '../components/ui/FormField';
 
 export function BusinessSettingsPage() {
   const { adminProfile } = useAuth();
   const toast = useToast();
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
+  const [invForm, setInvForm] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingInv, setSavingInv] = useState(false);
   const [error, setError] = useState('');
 
   const load = async () => {
@@ -30,6 +32,21 @@ export function BusinessSettingsPage() {
           support_phone: res.store.support_phone || '',
           business_address: res.store.business_address || '',
           timezone: res.store.timezone || '',
+          cod_enabled: Boolean(res.store.cod_enabled),
+          cod_min_order_inr: res.store.cod_min_order_inr ?? 0,
+          cod_max_order_inr: res.store.cod_max_order_inr ?? '',
+          cod_charge_inr: res.store.cod_charge_inr ?? 0,
+          razorpay_mode: res.store.razorpay_mode || 'test',
+        });
+      }
+      if (res.invoice) {
+        setInvForm({
+          is_configured: Boolean(res.invoice.is_configured),
+          invoice_prefix: res.invoice.invoice_prefix || 'YM-INV-',
+          next_sequence_number: res.invoice.next_sequence_number ?? 1,
+          seller_address: res.invoice.seller_address || '',
+          terms_and_conditions: res.invoice.terms_and_conditions || '',
+          footer_note: res.invoice.footer_note || '',
         });
       }
     } catch (err) {
@@ -139,6 +156,61 @@ export function BusinessSettingsPage() {
                 </div>
               </div>
 
+              {/* COD & Razorpay Payment Settings */}
+              <div className="border-t border-slate-200 pt-4">
+                <h3 className="mb-3 text-sm font-semibold text-[#222222]">Payment &amp; Cash on Delivery (COD) Settings</h3>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <FormField id="st-rzp-mode" label="Razorpay Mode">
+                    <SelectInput
+                      id="st-rzp-mode"
+                      value={form.razorpay_mode}
+                      onChange={(e) => setForm((f) => ({ ...f, razorpay_mode: e.target.value }))}
+                    >
+                      <option value="test">Test Mode (rzp_test_)</option>
+                      <option value="live">Live Mode (Requires RAZORPAY_LIVE_ENABLED=true)</option>
+                    </SelectInput>
+                  </FormField>
+                  <FormField id="st-cod-min" label="COD Min Order (INR)">
+                    <TextInput
+                      id="st-cod-min"
+                      type="number"
+                      min="0"
+                      value={form.cod_min_order_inr}
+                      onChange={(e) => setForm((f) => ({ ...f, cod_min_order_inr: e.target.value }))}
+                    />
+                  </FormField>
+                  <FormField id="st-cod-max" label="COD Max Order (INR, optional)">
+                    <TextInput
+                      id="st-cod-max"
+                      type="number"
+                      min="0"
+                      value={form.cod_max_order_inr}
+                      onChange={(e) => setForm((f) => ({ ...f, cod_max_order_inr: e.target.value }))}
+                      placeholder="No limit"
+                    />
+                  </FormField>
+                  <FormField id="st-cod-fee" label="COD Handling Fee (INR)">
+                    <TextInput
+                      id="st-cod-fee"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.cod_charge_inr}
+                      onChange={(e) => setForm((f) => ({ ...f, cod_charge_inr: e.target.value }))}
+                    />
+                  </FormField>
+                </div>
+                <label className="mt-3 inline-flex items-center gap-2 text-xs font-medium text-[#222222]">
+                  <input
+                    type="checkbox"
+                    checked={form.cod_enabled}
+                    onChange={(e) => setForm((f) => ({ ...f, cod_enabled: e.target.checked }))}
+                    className="h-4 w-4 rounded border-slate-300 accent-[#FF6500]"
+                  />
+                  Enable Cash on Delivery (COD) at Customer Checkout
+                </label>
+              </div>
+
               <div className="flex justify-end">
                 <button
                   type="submit"
@@ -151,19 +223,99 @@ export function BusinessSettingsPage() {
             </form>
           )}
 
-          <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[#222222]">Invoice Numbering & Legal Details</h2>
-              <StatusBadge
-                status={data.invoice?.is_configured ? 'active' : 'unconfirmed'}
-                label={data.invoice?.is_configured ? 'Configured' : 'Unconfigured'}
-              />
-            </div>
-            <UnconfiguredNotice
-              title="Invoice Issuance Inactive"
-              message="Invoice prefix, seller legal address, and numbering series remain unconfigured until legal entity details and GST status are approved."
-            />
-          </section>
+          {invForm && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!data?.invoice?.id) return;
+                setSavingInv(true);
+                try {
+                  await updateInvoiceSettings(data.invoice.id, invForm, adminProfile);
+                  toast.success('Invoice settings updated');
+                  load();
+                } catch (err) {
+                  toast.error('Failed to save invoice settings', err?.message);
+                } finally {
+                  setSavingInv(false);
+                }
+              }}
+              className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-xs"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold text-[#222222]">Invoice Numbering &amp; Legal Details</h2>
+                <StatusBadge
+                  status={invForm.is_configured ? 'active' : 'unconfirmed'}
+                  label={invForm.is_configured ? 'Configured' : 'Unconfigured'}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <FormField id="inv-prefix" label="Invoice Prefix">
+                  <TextInput
+                    id="inv-prefix"
+                    value={invForm.invoice_prefix}
+                    onChange={(e) => setInvForm((f) => ({ ...f, invoice_prefix: e.target.value }))}
+                    placeholder="YM-INV-"
+                  />
+                </FormField>
+                <FormField id="inv-seq" label="Next Sequence Number">
+                  <TextInput
+                    id="inv-seq"
+                    type="number"
+                    min="1"
+                    value={invForm.next_sequence_number}
+                    onChange={(e) => setInvForm((f) => ({ ...f, next_sequence_number: e.target.value }))}
+                  />
+                </FormField>
+                <div className="sm:col-span-2">
+                  <FormField id="inv-addr" label="Seller Legal Address on Invoice">
+                    <TextareaInput
+                      id="inv-addr"
+                      rows={2}
+                      value={invForm.seller_address}
+                      onChange={(e) => setInvForm((f) => ({ ...f, seller_address: e.target.value }))}
+                    />
+                  </FormField>
+                </div>
+                <FormField id="inv-terms" label="Terms &amp; Conditions">
+                  <TextareaInput
+                    id="inv-terms"
+                    rows={2}
+                    value={invForm.terms_and_conditions}
+                    onChange={(e) => setInvForm((f) => ({ ...f, terms_and_conditions: e.target.value }))}
+                  />
+                </FormField>
+                <FormField id="inv-footer" label="Footer Note">
+                  <TextareaInput
+                    id="inv-footer"
+                    rows={2}
+                    value={invForm.footer_note}
+                    onChange={(e) => setInvForm((f) => ({ ...f, footer_note: e.target.value }))}
+                  />
+                </FormField>
+              </div>
+
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-[#222222]">
+                <input
+                  type="checkbox"
+                  checked={invForm.is_configured}
+                  onChange={(e) => setInvForm((f) => ({ ...f, is_configured: e.target.checked }))}
+                  className="h-4 w-4 rounded border-slate-300 accent-[#FF6500]"
+                />
+                Enable automatic invoice generation on verified orders
+              </label>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={savingInv}
+                  className="rounded-lg bg-[#222222] px-4 py-2 text-sm font-semibold text-white hover:bg-black disabled:opacity-50"
+                >
+                  {savingInv ? 'Saving...' : 'Save Invoice Settings'}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       )}
     </div>

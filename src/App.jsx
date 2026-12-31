@@ -19,7 +19,10 @@ import { ProductDetailPage } from './pages/storefront/ProductDetailPage';
 import { CartPage } from './pages/storefront/CartPage';
 import { WishlistPage } from './pages/storefront/WishlistPage';
 import { CheckoutPage } from './pages/storefront/CheckoutPage';
+import { PaymentSuccessPage } from './pages/storefront/PaymentSuccessPage';
+import { PaymentFailurePage } from './pages/storefront/PaymentFailurePage';
 import {
+  AuthCallbackPage,
   CustomerLoginPage,
   ForgotPasswordPage,
   RegisterPage,
@@ -85,8 +88,11 @@ export default function App() {
                         <Route path="/cart" element={<CartPage />} />
                         <Route path="/wishlist" element={<WishlistPage />} />
                         <Route path="/checkout" element={<CheckoutPage />} />
+                        <Route path="/payment/success" element={<PaymentSuccessPage />} />
+                        <Route path="/payment/failure" element={<PaymentFailurePage />} />
                         <Route path="/login" element={<CustomerLoginPage />} />
                         <Route path="/register" element={<RegisterPage />} />
+                        <Route path="/auth/callback" element={<AuthCallbackPage />} />
                         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                         <Route path="/reset-password" element={<ResetPasswordPage />} />
                         <Route path="/track-order" element={<TrackOrderPage />} />

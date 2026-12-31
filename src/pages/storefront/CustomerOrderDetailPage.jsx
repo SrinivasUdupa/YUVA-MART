@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Truck } from 'lucide-react';
-import { getCustomerOrderDetail, submitCustomerOrderRequest } from '../../services/storefrontService';
+import { ArrowLeft, CheckCircle2, FileText, Truck } from 'lucide-react';
+import { getCustomerOrderDetail, getOrderInvoice, submitCustomerOrderRequest } from '../../services/storefrontService';
 import { formatDateTime, formatINR } from '../../lib/formatters';
 import { useToast } from '../../context/ToastContext';
 import { StatusBadge } from '../../components/ui/StatusBadge';
+import { InvoicePrintModal } from '../../components/ui/InvoicePrintModal';
 import { ErrorState, LoadingState } from '../../components/ui/States';
 
 const TIMELINE_STEPS = [
@@ -19,6 +20,8 @@ export function CustomerOrderDetailPage() {
   const { id } = useParams();
   const toast = useToast();
   const [order, setOrder] = useState(null);
+  const [invoice, setInvoice] = useState(null);
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -30,7 +33,12 @@ export function CustomerOrderDetailPage() {
     setLoading(true);
     setError('');
     try {
-      setOrder(await getCustomerOrderDetail(id));
+      const [ord, inv] = await Promise.all([
+        getCustomerOrderDetail(id),
+        getOrderInvoice(id).catch(() => null),
+      ]);
+      setOrder(ord);
+      setInvoice(inv);
     } catch (err) {
       setError(err?.message || 'Unable to load order.');
     } finally {
@@ -81,9 +89,24 @@ export function CustomerOrderDetailPage() {
           <h1 className="mt-1 text-2xl font-extrabold text-[#222222]">Order {order.order_number}</h1>
           <p className="text-xs text-slate-500">Placed on {formatDateTime(order.placed_at)}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusBadge status={order.order_status} />
           <StatusBadge status={order.payment_status} />
+          {(order.payment_status === 'demo_success' || String(order.payment_mode || '').toLowerCase() === 'demo') && (
+            <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 uppercase">
+              DEMO PAYMENT{order.payment_method ? ` · ${order.payment_method}` : ''}
+            </span>
+          )}
+          {invoice && (
+            <button
+              type="button"
+              onClick={() => setShowInvoiceModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#222222] hover:border-[#FF6500] hover:text-[#FF6500]"
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              Download Invoice ({invoice.invoice_number})
+            </button>
+          )}
         </div>
       </div>
 
@@ -196,6 +219,14 @@ export function CustomerOrderDetailPage() {
           )}
         </form>
       </div>
+
+      {showInvoiceModal && invoice && (
+        <InvoicePrintModal
+          invoice={invoice}
+          order={order}
+          onClose={() => setShowInvoiceModal(false)}
+        />
+      )}
     </div>
   );
 }

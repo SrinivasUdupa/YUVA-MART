@@ -402,8 +402,8 @@ DECLARE
   v_cgst_total NUMERIC(12, 2) := 0;
   v_sgst_total NUMERIC(12, 2) := 0;
   v_igst_total NUMERIC(12, 2) := 0;
-  v_tax_settings RECORD;
-  v_ship_settings RECORD;
+  v_tax_settings public.tax_settings%ROWTYPE;
+  v_ship_settings public.shipping_settings%ROWTYPE;
   v_pin public.serviceable_pincodes%ROWTYPE;
   v_coupon public.coupons%ROWTYPE;
   v_coupon_valid BOOLEAN := false;
@@ -418,6 +418,7 @@ DECLARE
   v_is_intrastate BOOLEAN := true;
   v_avail_status TEXT;
   v_is_purchasable BOOLEAN;
+  v_all_purchasable BOOLEAN := true;
 BEGIN
   IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN
     RAISE EXCEPTION 'Cart is empty.';
@@ -426,7 +427,7 @@ BEGIN
   SELECT * INTO v_tax_settings FROM public.tax_settings WHERE singleton_key = true LIMIT 1;
   SELECT * INTO v_ship_settings FROM public.shipping_settings WHERE singleton_key = true LIMIT 1;
 
-  IF v_tax_settings.is_tax_configured AND v_tax_settings.business_state IS NOT NULL AND p_shipping_state IS NOT NULL THEN
+  IF COALESCE(v_tax_settings.is_tax_configured, false) AND v_tax_settings.business_state IS NOT NULL AND p_shipping_state IS NOT NULL THEN
     v_is_intrastate := lower(trim(v_tax_settings.business_state)) = lower(trim(p_shipping_state));
   END IF;
 
@@ -503,10 +504,14 @@ BEGIN
       AND (sp.variant_id IS NULL OR (v_variant.id IS NOT NULL AND sp.variant_id = v_variant.id));
 
     v_is_purchasable := v_avail_status IN ('in_stock', 'low_stock');
+    IF NOT v_is_purchasable THEN
+      v_all_purchasable := false;
+    END IF;
 
     -- Optional configured GST calculation (ONLY if tax_settings.is_tax_configured AND product has active tax_category + active rate)
     v_item_tax := 0;
     v_item_tax_rate := 0;
+    v_tax_rate := NULL;
     IF COALESCE(v_tax_settings.is_tax_configured, false) AND COALESCE(v_tax_settings.tax_professional_verified, false) AND v_product.tax_category_id IS NOT NULL THEN
       SELECT tr.* INTO v_tax_rate
       FROM public.tax_rates tr
@@ -563,7 +568,7 @@ BEGIN
       AND status = 'active'
     LIMIT 1;
 
-    IF v_coupon IS NULL THEN
+    IF NOT FOUND THEN
       v_coupon_message := 'Invalid or inactive coupon code.';
     ELSIF v_coupon.starts_at IS NOT NULL AND v_coupon.starts_at > now() THEN
       v_coupon_message := 'This coupon is not active yet.';
@@ -641,6 +646,7 @@ BEGIN
     'coupon_code', v_applied_coupon_code,
     'coupon_valid', v_coupon_valid,
     'coupon_message', v_coupon_message,
+    'all_purchasable', v_all_purchasable,
     'is_tax_configured', COALESCE(v_tax_settings.is_tax_configured, false),
     'is_shipping_configured', COALESCE(v_ship_settings.is_configured, false)
   );

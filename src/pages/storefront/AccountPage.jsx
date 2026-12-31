@@ -238,9 +238,14 @@ export function AccountPage() {
                           {formatDateTime(o.placed_at)} · {o.items?.length || 0} item(s)
                         </p>
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge status={o.order_status} />
                         <StatusBadge status={o.payment_status} />
+                        {(o.payment_status === 'demo_success' || String(o.payment_mode || '').toLowerCase() === 'demo') && (
+                          <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 uppercase">
+                            DEMO
+                          </span>
+                        )}
                         <strong className="text-sm">{formatINR(o.grand_total_amount)}</strong>
                         <Link
                           to={`/account/orders/${o.id}`}

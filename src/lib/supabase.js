@@ -11,6 +11,28 @@ export const isSupabaseConfigured = Boolean(
   !supabaseKey.includes('your-supabase-')
 );
 
+/**
+ * Resolves the canonical origin URL for Supabase auth email redirects.
+ * - On localhost in development: uses window.location.origin (http://localhost:5173)
+ * - In production: uses VITE_APP_URL (trailing slashes stripped, never localhost)
+ */
+export function getAppBaseUrl() {
+  const envUrl = (import.meta.env.VITE_APP_URL || '').trim().replace(/\/+$/, '');
+  const hasWindow = typeof window !== 'undefined' && Boolean(window.location?.origin);
+  const isLocalHost =
+    hasWindow && ['localhost', '127.0.0.1'].includes(window.location.hostname);
+
+  if (import.meta.env.DEV && isLocalHost) {
+    return window.location.origin.replace(/\/+$/, '');
+  }
+
+  if (envUrl && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(envUrl)) {
+    return envUrl;
+  }
+
+  return hasWindow ? window.location.origin.replace(/\/+$/, '') : 'https://yuva-mart.vercel.app';
+}
+
 export const supabase = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseKey, {
       auth: {

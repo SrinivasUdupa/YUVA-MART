@@ -4,18 +4,21 @@ import {
   deleteServiceablePincode,
   getShippingFoundationData,
   saveServiceablePincode,
+  updateShippingSettings,
 } from '../services/contentSettingsService';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatusBadge } from '../components/ui/StatusBadge';
 import { EmptyState, ErrorState, LoadingState, UnconfiguredNotice } from '../components/ui/States';
-import { FormField, TextInput } from '../components/ui/FormField';
+import { FormField, SelectInput, TextInput } from '../components/ui/FormField';
 
 export function ShippingSettingsPage() {
   const { adminProfile } = useAuth();
   const toast = useToast();
   const [data, setData] = useState(null);
+  const [shipForm, setShipForm] = useState(null);
+  const [savingShip, setSavingShip] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -27,13 +30,24 @@ export function ShippingSettingsPage() {
     state: 'Karnataka',
     estimated_days_label: '',
     is_serviceable: true,
+    cod_allowed: true,
   });
 
   const load = async () => {
     setLoading(true);
     setError('');
     try {
-      setData(await getShippingFoundationData());
+      const res = await getShippingFoundationData();
+      setData(res);
+      if (res.settings) {
+        setShipForm({
+          is_configured: Boolean(res.settings.is_configured),
+          default_pricing_model: res.settings.default_pricing_model || 'flat_rate',
+          flat_rate_inr: res.settings.flat_rate_inr ?? '',
+          free_shipping_threshold_inr: res.settings.free_shipping_threshold_inr ?? '',
+          notes: res.settings.notes || '',
+        });
+      }
     } catch (err) {
       setError(err?.message || 'Failed to load shipping settings.');
     } finally {
@@ -88,20 +102,86 @@ export function ShippingSettingsPage() {
         <ErrorState message={error} onRetry={load} />
       ) : (
         <div className="space-y-6">
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[#222222]">Shipping Rule Configuration</h2>
-              <StatusBadge
-                status={data.settings?.is_configured ? 'active' : 'unconfirmed'}
-                label={data.settings?.is_configured ? 'Configured' : 'Unconfigured'}
-              />
-            </div>
-            <p className="mt-2 text-xs text-slate-600">
-              Pricing model: {data.settings?.default_pricing_model || 'Not set'} · Flat rate:{' '}
-              {data.settings?.flat_rate_inr ?? 'Not set'} · Free-shipping threshold:{' '}
-              {data.settings?.free_shipping_threshold_inr ?? 'Not set'}
-            </p>
-          </section>
+          {shipForm && (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!data?.settings?.id) return;
+                setSavingShip(true);
+                try {
+                  await updateShippingSettings(data.settings.id, shipForm, adminProfile);
+                  toast.success('Shipping settings updated');
+                  load();
+                } catch (err) {
+                  toast.error('Save failed', err?.message);
+                } finally {
+                  setSavingShip(false);
+                }
+              }}
+              className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-semibold text-[#222222]">Shipping Rule Configuration</h2>
+                <StatusBadge
+                  status={shipForm.is_configured ? 'active' : 'unconfirmed'}
+                  label={shipForm.is_configured ? 'Configured' : 'Unconfigured'}
+                />
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <FormField id="sh-model" label="Pricing Model">
+                  <SelectInput
+                    id="sh-model"
+                    value={shipForm.default_pricing_model}
+                    onChange={(e) => setShipForm((s) => ({ ...s, default_pricing_model: e.target.value }))}
+                  >
+                    <option value="flat_rate">Flat Rate</option>
+                    <option value="free_above_threshold">Free Above Threshold</option>
+                    <option value="pincode_override">PIN Code Override</option>
+                  </SelectInput>
+                </FormField>
+                <FormField id="sh-flat" label="Flat Rate (INR)">
+                  <TextInput
+                    id="sh-flat"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={shipForm.flat_rate_inr}
+                    onChange={(e) => setShipForm((s) => ({ ...s, flat_rate_inr: e.target.value }))}
+                    placeholder="e.g. 49"
+                  />
+                </FormField>
+                <FormField id="sh-thresh" label="Free Shipping Threshold (INR)">
+                  <TextInput
+                    id="sh-thresh"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={shipForm.free_shipping_threshold_inr}
+                    onChange={(e) => setShipForm((s) => ({ ...s, free_shipping_threshold_inr: e.target.value }))}
+                    placeholder="e.g. 999"
+                  />
+                </FormField>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex items-center gap-2 text-xs font-medium text-[#222222]">
+                  <input
+                    type="checkbox"
+                    checked={shipForm.is_configured}
+                    onChange={(e) => setShipForm((s) => ({ ...s, is_configured: e.target.checked }))}
+                    className="h-4 w-4 rounded border-slate-300 accent-[#FF6500]"
+                  />
+                  Activate live shipping calculation at checkout
+                </label>
+                <button
+                  type="submit"
+                  disabled={savingShip}
+                  className="rounded-lg bg-[#FF6500] px-4 py-2 text-xs font-semibold text-white hover:bg-[#E05600] disabled:opacity-50"
+                >
+                  {savingShip ? 'Saving...' : 'Save Shipping Rules'}
+                </button>
+              </div>
+            </form>
+          )}
 
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
             <h2 className="text-base font-semibold text-[#222222]">Serviceable PIN Codes</h2>
@@ -138,7 +218,16 @@ export function ShippingSettingsPage() {
                   onChange={(e) => setPinForm((p) => ({ ...p, state: e.target.value }))}
                 />
               </FormField>
-              <div className="flex items-end">
+              <div className="flex flex-col justify-end gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={pinForm.cod_allowed}
+                    onChange={(e) => setPinForm((p) => ({ ...p, cod_allowed: e.target.checked }))}
+                    className="accent-[#FF6500]"
+                  />
+                  COD Allowed
+                </label>
                 <button
                   type="submit"
                   className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-[#FF6500] px-3 py-2 text-xs font-semibold text-white hover:bg-[#E05600]"
@@ -164,6 +253,7 @@ export function ShippingSettingsPage() {
                       <th className="px-3 py-2">Area / City</th>
                       <th className="px-3 py-2">State</th>
                       <th className="px-3 py-2">Serviceable</th>
+                      <th className="px-3 py-2">COD</th>
                       <th className="px-3 py-2">Action</th>
                     </tr>
                   </thead>
@@ -175,6 +265,12 @@ export function ShippingSettingsPage() {
                         <td className="px-3 py-2">{pin.state}</td>
                         <td className="px-3 py-2">
                           <StatusBadge status={pin.is_serviceable ? 'active' : 'inactive'} />
+                        </td>
+                        <td className="px-3 py-2">
+                          <StatusBadge
+                            status={pin.cod_allowed === false ? 'inactive' : 'active'}
+                            label={pin.cod_allowed === false ? 'No COD' : 'COD OK'}
+                          />
                         </td>
                         <td className="px-3 py-2">
                           <button

@@ -16,6 +16,8 @@
 ## DEC-008 — Phase 2 Route Separation (`/login` vs `/admin/login`)
 - Status: implemented in Phase 2. Storefront mounted at `/` with Customer Login at `/login`; Admin Panel login moved to `/admin/login` (with `ProtectedRoute` and `AdminLayout` logout updated accordingly).
 ## DEC-009 — Phase 2 Non-Payment Boundary & Review Moderation
-- Status: implemented in Phase 2 (`phase2_customer_migration.sql`). Checkout calls `place_customer_order` RPC setting `payment_status = 'pending'` without simulating a paid gateway transaction; `submit_product_review` enforces verified purchases and inserts with `moderation_status = 'pending'`.
+- Status: superseded in Phase 3 by DEC-010 for checkout payments; review moderation remains `moderation_status = 'pending'`.
+## DEC-010 — Phase 3 Razorpay Test/Live Mode, COD, Inclusive/Exclusive GST & Invoices
+- Status: implemented in code (`phase3_complete_migration.sql`, `api/razorpay/*`, `CheckoutPage.jsx`, `TaxSettingsPage.jsx`, `BusinessSettingsPage.jsx`, `ShippingSettingsPage.jsx`, `OrderDetailPage.jsx`, `InvoicePrintModal.jsx`). Razorpay Live Mode remains strictly gated behind `store_settings.razorpay_mode = 'live'` AND `RAZORPAY_LIVE_ENABLED = 'true'`; test transactions use `payment_status = 'paid_test'` and are excluded from real collected revenue.
 ## Pending Owner Decisions
-- GST registration status, legal seller identity, GSTIN, HSN classifications, tax-professional-validated rates, invoice numbering series, courier partners/shipping charges, and final staff role matrix.
+- Razorpay Test Mode credentials (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`), `SUPABASE_SERVICE_ROLE_KEY`, GST registration status/GSTIN/HSN classifications, tax-professional verification, invoice prefix/sequence, COD min/max/fee policy, shipping flat rate/threshold, Resend/SMTP sender credentials, and final staff role matrix.

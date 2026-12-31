@@ -67,3 +67,30 @@ After Phase 1 (`database_setup.sql`) is verified:
 2. Review and execute the entire [phase2_customer_migration.sql](file:///c:/E-Commerce/phase2_customer_migration.sql) script.
 3. Verify the 7 new tables (`carts`, `cart_items`, `wishlists`, `wishlist_items`, `product_reviews`, `support_requests`, `newsletter_subscribers`) have `rowsecurity = true` and all Phase 2 RPC functions (`get_public_store_config`, `get_public_product_availability`, `get_public_product_ratings`, `get_public_active_coupons`, `check_pincode_serviceability`, `validate_coupon_and_calculate_quote`, `place_customer_order`, `lookup_guest_order`, `submit_product_review`, `submit_customer_order_request`) exist.
 4. Note: Only products with `status = 'active'` appear on the public storefront (`/`, `/shop`, `/category/:slug`). Draft products (`status = 'draft'`) remain hidden until published in the Admin Panel.
+
+---
+
+## Custom SMTP (Resend) & Email Rate Limits
+
+Supabase's built-in email service is intended for initial testing only and enforces a strict **~2 emails/hour** limit, which triggers `"Email rate limit exceeded"` (`429 over_email_send_rate_limit`). Custom SMTP **cannot** be configured in frontend React code or `.env.local` (SMTP passwords/API keys must never be exposed in `VITE_*` variables); it must be configured in **Supabase Dashboard** and **Resend**.
+
+### 1. Resend Setup (External)
+1. Create an account at **Resend** and open **Domains -> Add Domain**.
+2. Add the **DNS records** Resend generates for your domain (`SPF` TXT, `DKIM` TXT/CNAME, and optional `DMARC` TXT) at your domain DNS provider and wait for **Verified** status.
+3. Open **API Keys -> Create API Key** (Sending access) and copy the key (`re_...`) securely.
+
+### 2. Supabase Dashboard -> Authentication -> SMTP Settings
+1. Enable **Custom SMTP** and enter:
+   - **Sender email:** `<your-verified-sender@yourdomain.com>`
+   - **Sender name:** `Yuva Mart`
+   - **Host:** `smtp.resend.com`
+   - **Port number:** `465` (SSL/TLS)
+   - **Username:** `resend`
+   - **Password:** *(your Resend API key)*
+   - **Minimum interval per user:** `60` seconds (matches the frontend 60s resend cooldown)
+2. Open **Authentication -> Rate Limits** and increase **Rate limit for sending emails** (default increases from 2/hr to 30+/hr or higher depending on your Resend plan).
+3. Open **Authentication -> URL Configuration** and verify:
+   - **Site URL:** `https://yuva-mart.vercel.app`
+   - **Redirect URLs:**
+     - `https://yuva-mart.vercel.app/auth/callback`
+     - `http://localhost:5173/auth/callback`

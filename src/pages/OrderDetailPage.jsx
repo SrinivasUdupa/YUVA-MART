@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Banknote, FileText } from 'lucide-react';
 import {
   createOrUpdateFulfilment,
+  generateOrderInvoiceAdmin,
   getOrderDetail,
+  getOrderInvoiceAdmin,
   recordOrderPaymentStatus,
   saveShipmentAndEvent,
   updateOrderRequestStatus,
@@ -15,6 +17,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/ui/PageHeader';
 import { StatusBadge } from '../components/ui/StatusBadge';
+import { InvoicePrintModal } from '../components/ui/InvoicePrintModal';
 import { ErrorState, LoadingState } from '../components/ui/States';
 import { FormField, SelectInput, TextInput } from '../components/ui/FormField';
 
@@ -23,6 +26,8 @@ export function OrderDetailPage() {
   const { adminProfile } = useAuth();
   const toast = useToast();
   const [order, setOrder] = useState(null);
+  const [invoice, setInvoice] = useState(null);
+  const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -51,8 +56,12 @@ export function OrderDetailPage() {
     setLoading(true);
     setError('');
     try {
-      const data = await getOrderDetail(id);
+      const [data, inv] = await Promise.all([
+        getOrderDetail(id),
+        getOrderInvoiceAdmin(id).catch(() => null),
+      ]);
       setOrder(data);
+      setInvoice(inv);
       setNewStatus(data.order_status);
       setPayForm((p) => ({ ...p, amount: data.grand_total_amount }));
     } catch (err) {
@@ -371,10 +380,81 @@ export function OrderDetailPage() {
       {/* Payment Status Records (No Gateway) & Requests */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <form onSubmit={handlePaymentSubmit} className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#222222]">Payment Status Record (No Gateway)</h2>
-            <StatusBadge status={order.payment_status} />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[#222222]">Payment Status Record</h2>
+              <p className="text-[11px] text-slate-500">
+                Mode: <strong>{order.payment_mode || 'test'}</strong>
+                {order.payment_method ? ` · Method: ${order.payment_method}` : ''}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(order.payment_status === 'paid_test' || String(order.payment_mode || '').toLowerCase() === 'test') && (
+                <span className="rounded bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-900 uppercase">
+                  RAZORPAY TEST MODE
+                </span>
+              )}
+              {String(order.payment_method || '').toLowerCase() === 'cod' && (
+                <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 uppercase">
+                  {order.payment_status === 'paid' ? 'COD COLLECTED' : 'COD PENDING COLLECTION'}
+                </span>
+              )}
+              {(String(order.payment_mode || '').toLowerCase() === 'demo' || order.payment_status === 'demo_success') && (
+                <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 uppercase">
+                  DEMO ONLY
+                </span>
+              )}
+              <StatusBadge status={order.payment_status} />
+            </div>
           </div>
+
+          {(order.razorpay_order_id || order.razorpay_payment_id || String(order.payment_method || '').toLowerCase() === 'cod') && (
+            <dl className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-2">
+              {order.razorpay_order_id && (
+                <div>
+                  <dt className="text-slate-500">Razorpay Order ID</dt>
+                  <dd className="font-mono font-semibold text-[#222222]">{order.razorpay_order_id}</dd>
+                </div>
+              )}
+              {order.razorpay_payment_id && (
+                <div>
+                  <dt className="text-slate-500">Razorpay Payment ID</dt>
+                  <dd className="font-mono font-semibold text-[#222222]">{order.razorpay_payment_id}</dd>
+                </div>
+              )}
+              {String(order.payment_method || '').toLowerCase() === 'cod' && (
+                <div className="sm:col-span-2">
+                  <dt className="text-slate-500">COD Collection Status</dt>
+                  <dd className="font-semibold text-[#222222]">
+                    {order.payment_status === 'paid'
+                      ? 'Collected & Verified (Counted in Revenue)'
+                      : 'Pending Collection on Delivery (Excluded from Collected Revenue)'}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          )}
+          {(order.payment_records || []).length > 0 && (
+            <ul className="space-y-1.5 rounded-lg border border-slate-200 bg-[#F7F7F7] p-3 text-xs">
+              {order.payment_records.map((rec) => (
+                <li key={rec.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1.5 last:border-b-0 last:pb-0">
+                  <div>
+                    <p className="font-semibold text-[#222222]">
+                      {rec.payment_method_label || rec.payment_method || 'Payment Entry'}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      Ref: <span className="font-mono">{rec.reference_number || '—'}</span>
+                      {rec.reason ? ` · ${rec.reason}` : ''}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="font-bold text-[#222222]">{formatINR(rec.amount)}</p>
+                    <StatusBadge status={rec.payment_status} />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField id="pay-st" label="Status">
               <SelectInput
@@ -415,12 +495,59 @@ export function OrderDetailPage() {
               />
             </FormField>
           </div>
-          <button
-            type="submit"
-            className="rounded-lg bg-[#FF6500] px-4 py-2 text-xs font-semibold text-white hover:bg-[#E05600]"
-          >
-            Record Payment Entry
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              className="rounded-lg bg-[#FF6500] px-4 py-2 text-xs font-semibold text-white hover:bg-[#E05600]"
+            >
+              Record Payment Entry
+            </button>
+            {String(order.payment_method || '').toLowerCase() === 'cod' && order.payment_status !== 'paid' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await recordOrderPaymentStatus({
+                      order,
+                      payload: {
+                        payment_status: 'paid',
+                        payment_method_label: 'Cash on Delivery (Collected)',
+                        reference_number: `COD-COL-${order.order_number}`,
+                        amount: order.grand_total_amount,
+                        is_refund: false,
+                        reason: 'COD cash/UPI payment collected upon delivery',
+                      },
+                      actor: adminProfile,
+                    });
+                    toast.success('COD marked as collected');
+                    load();
+                  } catch (err) {
+                    toast.error('Failed to mark COD collected', err?.message);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+              >
+                <Banknote className="h-3.5 w-3.5" aria-hidden="true" />
+                Mark COD Collected
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const inv = invoice || (await generateOrderInvoiceAdmin(order.id, adminProfile));
+                  setInvoice(inv);
+                  setShowInvoiceModal(true);
+                } catch (err) {
+                  toast.error('Invoice error', err?.message);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#222222] hover:border-[#FF6500]"
+            >
+              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+              {invoice ? `View Invoice (${invoice.invoice_number})` : 'Generate / View Invoice'}
+            </button>
+          </div>
         </form>
 
         <section className="rounded-xl border border-slate-200 bg-white p-5">
@@ -463,6 +590,14 @@ export function OrderDetailPage() {
           )}
         </section>
       </div>
+
+      {showInvoiceModal && invoice && (
+        <InvoicePrintModal
+          invoice={invoice}
+          order={order}
+          onClose={() => setShowInvoiceModal(false)}
+        />
+      )}
     </div>
   );
 }

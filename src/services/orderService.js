@@ -222,3 +222,29 @@ export async function updateOrderRequestStatus({ req, status, resolutionNotes, a
   });
   return data;
 }
+
+export async function getOrderInvoiceAdmin(orderId) {
+  const sb = requireSupabase();
+  const { data, error } = await sb
+    .from('invoices')
+    .select('*, items:invoice_items(*)')
+    .eq('order_id', orderId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+export async function generateOrderInvoiceAdmin(orderId, actor) {
+  const sb = requireSupabase();
+  const { data, error } = await sb.rpc('generate_order_invoice', { p_order_id: orderId });
+  if (error) throw error;
+  await logAuditEvent({
+    actorId: actor?.id,
+    actorEmail: actor?.email,
+    action: 'invoice.generate',
+    entityTable: 'invoices',
+    entityId: data?.id || orderId,
+    summary: `Generated/retrieved invoice ${data?.invoice_number || ''} for order ${orderId}`,
+  });
+  return data;
+}

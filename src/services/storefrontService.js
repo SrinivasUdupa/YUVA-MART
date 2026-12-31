@@ -340,7 +340,13 @@ export async function checkPincodeServiceability(pincode) {
   return data;
 }
 
-export async function calculateCheckoutQuote({ items, couponCode = '', pincode = '', shippingState = '' }) {
+export async function calculateCheckoutQuote({
+  items,
+  couponCode = '',
+  pincode = '',
+  shippingState = '',
+  paymentMethod = '',
+}) {
   const sb = requireSupabase();
   const { data, error } = await sb.rpc('validate_coupon_and_calculate_quote', {
     p_items: items.map((i) => ({
@@ -351,6 +357,7 @@ export async function calculateCheckoutQuote({ items, couponCode = '', pincode =
     p_coupon_code: couponCode?.trim() || null,
     p_pincode: pincode?.trim() || null,
     p_shipping_state: shippingState?.trim() || null,
+    p_payment_method: paymentMethod?.trim() || null,
   });
   if (error) throw error;
   return data;
@@ -364,6 +371,11 @@ export async function placeCustomerOrder({
   customerPhone,
   couponCode = '',
   notes = '',
+  idempotencyKey = null,
+  paymentMode = 'DEMO',
+  paymentMethod = null,
+  demoStatus = 'demo_success',
+  demoTxnRef = null,
 }) {
   const sb = requireSupabase();
   const { data, error } = await sb.rpc('place_customer_order', {
@@ -378,6 +390,11 @@ export async function placeCustomerOrder({
     p_customer_phone: customerPhone,
     p_coupon_code: couponCode?.trim() || null,
     p_notes: notes?.trim() || null,
+    p_idempotency_key: idempotencyKey || null,
+    p_payment_mode: paymentMode || 'DEMO',
+    p_payment_method: paymentMethod || null,
+    p_demo_status: demoStatus || 'demo_success',
+    p_demo_txn_ref: demoTxnRef || null,
   });
   if (error) throw error;
   return data;
@@ -437,7 +454,7 @@ export async function listCustomerOrders() {
     .from('orders')
     .select(
       `
-      id, order_number, placed_at, order_status, payment_status, grand_total_amount,
+      id, order_number, placed_at, order_status, payment_status, payment_mode, payment_method, grand_total_amount,
       items:order_items(id, product_name_snapshot, variant_title_snapshot, quantity, line_total_amount)
     `
     )
@@ -522,6 +539,27 @@ export async function submitSupportRequest({ customerId = null, orderNumber = ''
     status: 'open',
   });
   if (error) throw error;
+}
+
+export async function getOrderPaymentStatus(orderId, orderNumber = null) {
+  const sb = requireSupabase();
+  const { data, error } = await sb.rpc('get_order_payment_status', {
+    p_order_id: orderId,
+    p_order_number: orderNumber || null,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function getOrderInvoice(orderId) {
+  const sb = requireSupabase();
+  const { data, error } = await sb
+    .from('invoices')
+    .select('*, items:invoice_items(*)')
+    .eq('order_id', orderId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
 }
 
 export async function subscribeNewsletter(email) {

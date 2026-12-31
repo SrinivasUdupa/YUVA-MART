@@ -156,7 +156,31 @@ export function OrdersPage() {
             {
               key: 'payment_status',
               header: 'Payment Record',
-              render: (row) => <StatusBadge status={row.payment_status} />,
+              render: (row) => (
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <StatusBadge status={row.payment_status} />
+                    {(row.payment_status === 'paid_test' || String(row.payment_mode || '').toLowerCase() === 'test') && (
+                      <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-blue-900 uppercase">
+                        TEST MODE
+                      </span>
+                    )}
+                    {String(row.payment_method || '').toLowerCase() === 'cod' && (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 uppercase">
+                        COD
+                      </span>
+                    )}
+                    {(String(row.payment_mode || '').toLowerCase() === 'demo' || row.payment_status === 'demo_success') && (
+                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 uppercase">
+                        DEMO
+                      </span>
+                    )}
+                  </div>
+                  {row.payment_method && (
+                    <p className="text-[11px] text-slate-500">{row.payment_method}</p>
+                  )}
+                </div>
+              ),
             },
             {
               key: 'actions',

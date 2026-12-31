@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, Lock, MapPin, ShieldCheck } from 'lucide-react';
+import { Banknote, CreditCard, Lock, MapPin, ShieldCheck } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useCustomerAuth } from '../../context/CustomerAuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -12,7 +12,9 @@ import {
   saveCustomerAddress,
 } from '../../services/storefrontService';
 import { formatINR } from '../../lib/formatters';
-import { EmptyState, LoadingState, UnconfiguredNotice } from '../../components/ui/States';
+import { generateIdempotencyKey } from '../../lib/paymentConfig';
+import { openOfficialRazorpayCheckout } from '../../lib/razorpaySdk';
+import { EmptyState, ErrorState, LoadingState } from '../../components/ui/States';
 import { FormField, TextInput } from '../../components/ui/FormField';
 
 const EMPTY_ADDRESS = {
@@ -41,10 +43,13 @@ export function CheckoutPage() {
   const [couponInput, setCouponInput] = useState(couponCode || '');
 
   const [quote, setQuote] = useState(null);
+  const [quoteError, setQuoteError] = useState('');
   const [pinCheck, setPinCheck] = useState(null);
   const [loading, setLoading] = useState(true);
   const [placingOrder, setPlacingOrder] = useState(false);
-  const [placedOrder, setPlacedOrder] = useState(null);
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(''); // 'razorpay' | 'cod'
+  const [idempotencyKey, setIdempotencyKey] = useState('');
+  const [pendingOrder, setPendingOrder] = useState(null);
 
   useEffect(() => {
     if (customerProfile || user) {
@@ -81,12 +86,14 @@ export function CheckoutPage() {
       return;
     }
     setLoading(true);
+    setQuoteError('');
     try {
       const q = await calculateCheckoutQuote({
         items,
         couponCode: couponCode,
         pincode: activeAddress?.pincode || '',
         shippingState: activeAddress?.state || 'Karnataka',
+        paymentMethod: selectedPaymentMethod || '',
       });
       setQuote(q);
       if (activeAddress?.pincode && /^[0-9]{6}$/.test(activeAddress.pincode)) {
@@ -96,64 +103,17 @@ export function CheckoutPage() {
         setPinCheck(null);
       }
     } catch (err) {
-      toast.error('Checkout quote error', err?.message);
+      const msg = err?.message || 'Unable to calculate checkout quote.';
+      setQuoteError(msg);
+      toast.error('Checkout quote error', msg);
     } finally {
       setLoading(false);
     }
-  }, [items, couponCode, activeAddress?.pincode, activeAddress?.state, toast]);
+  }, [items, couponCode, activeAddress?.pincode, activeAddress?.state, selectedPaymentMethod, toast]);
 
   useEffect(() => {
     refreshQuote();
   }, [refreshQuote]);
-
-  if (placedOrder) {
-    return (
-      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
-        <div className="rounded-3xl border border-emerald-200 bg-white p-8 text-center shadow-sm">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
-            <CheckCircle2 className="h-8 w-8" aria-hidden="true" />
-          </div>
-          <h1 className="mt-4 text-2xl font-extrabold text-[#222222]">
-            Order Recorded — Pending Payment Setup
-          </h1>
-          <p className="mt-2 text-sm text-slate-600">
-            Order Number: <strong className="text-[#FF6500]">{placedOrder.order_number}</strong>
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Order Status: <strong>{placedOrder.order_status}</strong> · Payment Status:{' '}
-            <strong>{placedOrder.payment_status}</strong> · Total:{' '}
-            <strong>{formatINR(placedOrder.grand_total)}</strong>
-          </p>
-          <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-left text-xs text-amber-950">
-            Razorpay / online payment gateway is scheduled for the next phase. This order has been recorded with <code>payment_status = pending</code> without faking a successful payment.
-          </div>
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            {isAuthenticated ? (
-              <Link
-                to={`/account/orders/${placedOrder.order_id}`}
-                className="rounded-xl bg-[#FF6500] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#E05600]"
-              >
-                View Order Details
-              </Link>
-            ) : (
-              <Link
-                to={`/track-order?order=${encodeURIComponent(placedOrder.order_number)}`}
-                className="rounded-xl bg-[#FF6500] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#E05600]"
-              >
-                Track Guest Order
-              </Link>
-            )}
-            <Link
-              to="/shop"
-              className="rounded-xl border border-slate-300 px-5 py-2.5 text-xs font-semibold text-[#222222]"
-            >
-              Continue Shopping
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
-  }
 
   if (items.length === 0) {
     return (
@@ -171,8 +131,10 @@ export function CheckoutPage() {
     );
   }
 
-  const handlePlaceOrder = async (e) => {
+  const handlePlaceOrPay = async (e) => {
     e.preventDefault();
+    if (placingOrder) return;
+
     const addr = activeAddress;
     if (!addr?.recipient_name?.trim() || !addr?.address_line1?.trim() || !addr?.city?.trim() || !/^[0-9]{6}$/.test(addr?.pincode || '')) {
       toast.error('Invalid address', 'Full name, street address, city, and a valid 6-digit PIN code are required.');
@@ -180,6 +142,14 @@ export function CheckoutPage() {
     }
     if (!customerEmail.trim() && !addr?.phone?.trim()) {
       toast.error('Contact required', 'Provide an email address or mobile number.');
+      return;
+    }
+    if (!quote || !quote.all_purchasable) {
+      toast.error('Unavailable items', 'Please remove unavailable items or refresh your quote before paying.');
+      return;
+    }
+    if (!selectedPaymentMethod) {
+      toast.error('Select payment method', 'Please choose Pay Online – Razorpay or Cash on Delivery.');
       return;
     }
 
@@ -192,32 +162,78 @@ export function CheckoutPage() {
         }).catch(() => {});
       }
 
-      const res = await placeCustomerOrder({
-        items,
-        shippingAddress: {
-          label: addr.label || 'Delivery',
-          recipient_name: addr.recipient_name,
-          phone: addr.phone,
-          address_line1: addr.address_line1,
-          address_line2: addr.address_line2 || '',
-          city: addr.city,
-          district: addr.district || '',
-          state: addr.state || 'Karnataka',
-          pincode: addr.pincode,
-        },
+      const activeKey = idempotencyKey || generateIdempotencyKey();
+      if (!idempotencyKey) setIdempotencyKey(activeKey);
+
+      let orderRes = pendingOrder;
+      if (!orderRes || orderRes.payment_method !== selectedPaymentMethod) {
+        orderRes = await placeCustomerOrder({
+          items,
+          shippingAddress: {
+            label: addr.label || 'Delivery',
+            recipient_name: addr.recipient_name,
+            phone: addr.phone,
+            address_line1: addr.address_line1,
+            address_line2: addr.address_line2 || '',
+            city: addr.city,
+            district: addr.district || '',
+            state: addr.state || 'Karnataka',
+            pincode: addr.pincode,
+          },
+          customerName: addr.recipient_name,
+          customerEmail: customerEmail.trim(),
+          customerPhone: addr.phone?.trim() || '',
+          couponCode,
+          notes,
+          idempotencyKey: activeKey,
+          paymentMode: selectedPaymentMethod === 'cod' ? 'cod' : 'test',
+          paymentMethod: selectedPaymentMethod,
+        });
+        setPendingOrder(orderRes);
+      }
+
+      if (selectedPaymentMethod === 'cod') {
+        await clearCart();
+        toast.success('Order Placed Successfully', orderRes.order_number);
+        navigate(
+          `/payment/success?orderId=${encodeURIComponent(orderRes.id || orderRes.order_id)}&orderNumber=${encodeURIComponent(orderRes.order_number)}`,
+          { state: { order: orderRes } }
+        );
+        return;
+      }
+
+      // Open official Razorpay TEST MODE Checkout SDK
+      await openOfficialRazorpayCheckout({
+        orderId: orderRes.id || orderRes.order_id,
+        orderNumber: orderRes.order_number,
         customerName: addr.recipient_name,
         customerEmail: customerEmail.trim(),
         customerPhone: addr.phone?.trim() || '',
-        couponCode,
-        notes,
+        onVerified: async (verified) => {
+          await clearCart().catch(() => {});
+          toast.success('Payment Successful', verified.orderNumber);
+          navigate(
+            `/payment/success?orderId=${encodeURIComponent(verified.orderId)}&orderNumber=${encodeURIComponent(verified.orderNumber)}`,
+            { replace: true, state: { order: verified } }
+          );
+        },
+        onFailed: (failure) => {
+          setPlacingOrder(false);
+          navigate(
+            `/payment/failure?orderId=${encodeURIComponent(failure.orderId)}&orderNumber=${encodeURIComponent(failure.orderNumber)}&reason=${encodeURIComponent(failure.reason)}&message=${encodeURIComponent(failure.message)}`,
+            { state: failure }
+          );
+        },
+        onCancelled: (cancelInfo) => {
+          setPlacingOrder(false);
+          navigate(
+            `/payment/failure?orderId=${encodeURIComponent(cancelInfo.orderId)}&orderNumber=${encodeURIComponent(cancelInfo.orderNumber)}&reason=cancelled&message=${encodeURIComponent(cancelInfo.message)}`,
+            { state: cancelInfo }
+          );
+        },
       });
-
-      await clearCart();
-      setPlacedOrder(res);
-      toast.success('Order placed (Pending Payment Setup)', res.order_number);
     } catch (err) {
-      toast.error('Order could not be placed', err?.message);
-    } finally {
+      toast.error('Checkout error', err?.message || 'Unable to proceed with payment.');
       setPlacingOrder(false);
     }
   };
@@ -244,7 +260,7 @@ export function CheckoutPage() {
         )}
       </div>
 
-      <form onSubmit={handlePlaceOrder} className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+      <form onSubmit={handlePlaceOrPay} className="grid grid-cols-1 gap-8 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-7">
           {/* Contact & Delivery Address */}
           <section className="rounded-2xl border border-slate-200 bg-white p-6">
@@ -386,17 +402,82 @@ export function CheckoutPage() {
             </div>
           </section>
 
-          {/* Payment Integration Boundary Notice */}
-          <UnconfiguredNotice
-            title="Payment Gateway Boundary (Phase 3+)"
-            message="Razorpay and online payment gateways are intentionally excluded from Phase 2. Submitting this order creates a real server-validated order with payment_status = 'pending' without simulating a paid transaction."
-          />
+          {/* Payment Method Selection */}
+          <section className="rounded-2xl border border-slate-200 bg-white p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[#222222]">Select Payment Method</h2>
+              <span className="rounded bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-800 uppercase">
+                Razorpay Test Mode Ready
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label
+                className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${
+                  selectedPaymentMethod === 'razorpay'
+                    ? 'border-[#FF6500] bg-[#FFF3EB] ring-1 ring-[#FF6500]'
+                    : 'border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="razorpay"
+                  checked={selectedPaymentMethod === 'razorpay'}
+                  onChange={() => setSelectedPaymentMethod('razorpay')}
+                  className="mt-1 accent-[#FF6500]"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="h-4 w-4 text-[#FF6500]" aria-hidden="true" />
+                    <span className="text-sm font-bold text-[#222222]">Pay Online – Razorpay</span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">
+                    UPI, Cards, NetBanking &amp; Wallets via official Razorpay Checkout (Test Mode).
+                  </p>
+                </div>
+              </label>
+
+              <label
+                className={`flex items-start gap-3 rounded-xl border p-4 transition ${
+                  quote?.cod_eligible === false
+                    ? 'cursor-not-allowed border-slate-200 bg-slate-50 opacity-60'
+                    : selectedPaymentMethod === 'cod'
+                    ? 'cursor-pointer border-[#FF6500] bg-[#FFF3EB] ring-1 ring-[#FF6500]'
+                    : 'cursor-pointer border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="cod"
+                  disabled={quote?.cod_eligible === false}
+                  checked={selectedPaymentMethod === 'cod'}
+                  onChange={() => setSelectedPaymentMethod('cod')}
+                  className="mt-1 accent-[#FF6500]"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Banknote className="h-4 w-4 text-[#FF6500]" aria-hidden="true" />
+                    <span className="text-sm font-bold text-[#222222]">Cash on Delivery</span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">
+                    {quote?.cod_eligible === false
+                      ? quote.cod_reason || 'Cash on Delivery is unavailable for this order.'
+                      : 'Pay in cash or UPI when your order is delivered to your address.'}
+                  </p>
+                </div>
+              </label>
+            </div>
+          </section>
         </div>
 
         {/* Right Summary */}
         <aside className="space-y-4 lg:col-span-5">
           {loading && !quote ? (
             <LoadingState message="Validating cart & prices on server..." />
+          ) : quoteError && !quote ? (
+            <ErrorState message={`Checkout quote error: ${quoteError}`} onRetry={refreshQuote} />
           ) : (
             quote && (
               <div className="rounded-2xl border border-slate-200 bg-[#F7F7F7] p-6">
@@ -455,13 +536,33 @@ export function CheckoutPage() {
                     </div>
                   )}
                   <div className="flex justify-between">
-                    <dt>GST</dt>
+                    <dt>
+                      GST {quote.is_tax_configured && quote.tax_pricing_mode === 'inclusive' ? '(Included)' : ''}
+                    </dt>
                     <dd>{quote.is_tax_configured ? formatINR(quote.tax_amount) : 'Unconfigured (₹0.00)'}</dd>
                   </div>
+                  {quote.is_tax_configured && Number(quote.tax_amount || 0) > 0 && (
+                    <div className="flex justify-between text-[11px] text-slate-500">
+                      <dt>
+                        {Number(quote.igst_amount || 0) > 0 ? 'IGST (Inter-State)' : 'CGST + SGST (Intra-State)'}
+                      </dt>
+                      <dd>
+                        {Number(quote.igst_amount || 0) > 0
+                          ? formatINR(quote.igst_amount)
+                          : `${formatINR(quote.cgst_amount || 0)} + ${formatINR(quote.sgst_amount || 0)}`}
+                      </dd>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <dt>Shipping</dt>
                     <dd>{quote.is_shipping_configured ? formatINR(quote.shipping_amount) : 'Unconfigured (₹0.00)'}</dd>
                   </div>
+                  {Number(quote.cod_charge_amount || 0) > 0 && (
+                    <div className="flex justify-between">
+                      <dt>COD Handling Fee</dt>
+                      <dd>{formatINR(quote.cod_charge_amount)}</dd>
+                    </div>
+                  )}
                   <div className="flex justify-between border-t border-slate-300 pt-3 text-lg font-extrabold text-[#222222]">
                     <dt>Payable Total</dt>
                     <dd>{formatINR(quote.grand_total)}</dd>
@@ -470,11 +571,17 @@ export function CheckoutPage() {
 
                 <button
                   type="submit"
-                  disabled={placingOrder}
+                  disabled={placingOrder || !quote.all_purchasable}
                   className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#FF6500] px-5 py-3 text-sm font-semibold text-white hover:bg-[#E05600] disabled:opacity-50"
                 >
                   <Lock className="h-4 w-4" aria-hidden="true" />
-                  {placingOrder ? 'Placing Order...' : 'Place Order (Pending Payment Setup)'}
+                  {placingOrder
+                    ? 'Processing...'
+                    : selectedPaymentMethod === 'cod'
+                    ? 'Place Order (Cash on Delivery)'
+                    : selectedPaymentMethod === 'razorpay'
+                    ? 'Pay Now'
+                    : 'Select Payment Method to Continue'}
                 </button>
                 <p className="mt-2 flex items-center justify-center gap-1 text-[11px] text-slate-500">
                   <ShieldCheck className="h-3.5 w-3.5 text-[#FF6500]" aria-hidden="true" />
