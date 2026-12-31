@@ -1,9 +1,8 @@
 # Current State
-- Phase: Phase 3 (Step 8) — Razorpay Test/Live Mode, Cash on Delivery (COD), Configurable GST (Inclusive/Exclusive), Immutable Invoices, Shipping Rules, and Production Configuration.
+- Phase: Phase 4 — Complete Razorpay Payments, Refunds, Reconciliation, UTGST/Cess, Credit Notes & Admin Payments Dashboard.
 - Database SQL status:
-  - `database_setup.sql`: **executed by owner in Supabase** (42 RLS-enabled tables, 39 seeded categories, `owner_admin` active for `snivasa61@gmail.com`).
-  - `phase2_customer_migration.sql` & `phase2_checkout_payment_fix.sql`: **executed in Supabase** (`validate_coupon_and_calculate_quote` fixed live; `demo_success` + `place_customer_order` verified live).
-  - `phase3_complete_migration.sql` (supersedes `phase3_razorpay_cod_migration.sql`): **generated, awaiting owner execution** in Supabase SQL Editor (`paid_test` enum value as Step 1, plus `razorpay_order_id`, `razorpay_payment_id`, `webhook_event_id`, `cod_charge_amount`, `tax_pricing_mode`, `shipping_tax_*`, `cod_min/max/charge`, `razorpay_mode`, `generate_order_invoice`, `get_order_payment_status`, and customer invoice RLS).
+  - `database_setup.sql`, `phase2_customer_migration.sql`, `phase2_checkout_payment_fix.sql`, & `supabase/migrations/phase3_complete_migration.sql`: **executed in Supabase**.
+  - `supabase/migrations/phase4_payments_gst_invoices.sql`: **generated, awaiting owner execution** (`authorized`/`cancelled` enum values, UTGST/Cess, B2B GSTIN, Place of Supply, Credit Notes).
 - Completed in Codebase:
   - Serverless Razorpay API (`api/razorpay/_lib.js`, `create-order.js`, `verify-payment.js`, `webhook.js`) with restricted CORS (`VITE_APP_URL` + localhost dev), `rzp_test_` / `razorpay_mode` enforcement, HMAC-SHA256 verification, Razorpay Payments API validation, webhook `webhook_event_id` deduplication, coupon `used_count` increment, cart clearing, automatic invoice generation, and Resend email + `notification_logs` recording.
   - Storefront Checkout (`CheckoutPage.jsx`), official Razorpay SDK loader (`src/lib/razorpaySdk.js`), `/payment/success` (`PaymentSuccessPage.jsx`), `/payment/failure` (`PaymentFailurePage.jsx`) with same-order retry, COD eligibility/charges, and `InvoicePrintModal.jsx` on `CustomerOrderDetailPage.jsx`.

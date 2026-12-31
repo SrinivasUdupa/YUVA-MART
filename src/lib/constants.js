@@ -48,12 +48,14 @@ export const ORDER_STATUSES = [
 export const PAYMENT_STATUSES = [
   { value: 'unpaid', label: 'Unpaid' },
   { value: 'pending', label: 'Pending' },
+  { value: 'authorized', label: 'Authorized (Awaiting Capture)' },
   { value: 'paid_test', label: 'Paid (Razorpay Test Mode)' },
   { value: 'demo_success', label: 'Demo Success (No Real Money)' },
   { value: 'paid', label: 'Paid (Recorded)' },
   { value: 'partially_refunded', label: 'Partially Refunded' },
   { value: 'refunded', label: 'Refunded' },
   { value: 'failed', label: 'Failed' },
+  { value: 'cancelled', label: 'Cancelled' },
 ];
 
 export const FULFILMENT_STATUSES = [
@@ -91,6 +93,7 @@ export const STATUS_BADGE_META = {
   delivered: { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', dot: 'bg-emerald-600' },
   paid: { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', dot: 'bg-emerald-600' },
   paid_test: { bg: 'bg-blue-50', text: 'text-blue-800', border: 'border-blue-200', dot: 'bg-blue-600' },
+  authorized: { bg: 'bg-indigo-50', text: 'text-indigo-800', border: 'border-indigo-200', dot: 'bg-indigo-600' },
   approved: { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', dot: 'bg-emerald-600' },
   completed: { bg: 'bg-emerald-50', text: 'text-emerald-800', border: 'border-emerald-200', dot: 'bg-emerald-600' },
 

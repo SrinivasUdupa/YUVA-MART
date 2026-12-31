@@ -1,4 +1,18 @@
+import { supabase } from './supabase';
+
 const RAZORPAY_SCRIPT_URL = 'https://checkout.razorpay.com/v1/checkout.js';
+
+function resolveApiEndpoint(action) {
+  const edgeBase = String(import.meta.env.VITE_RAZORPAY_API_BASE || '').trim().replace(/\/+$/, '');
+  if (edgeBase) {
+    return {
+      url: `${edgeBase}/razorpay-${action}`,
+      isEdge: true,
+      anonKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || import.meta.env.VITE_SUPABASE_ANON_KEY || '',
+    };
+  }
+  return { url: `/api/razorpay/${action}`, isEdge: false, anonKey: '' };
+}
 
 let scriptPromise = null;
 
@@ -53,11 +67,25 @@ function formatApiErrorMessage(status, serverMessage, fallback) {
 }
 
 export async function createBackendRazorpayOrder(orderId, orderNumber = '') {
+  let accessToken = '';
+  try {
+    if (supabase) {
+      const { data } = await supabase.auth.getSession();
+      accessToken = data?.session?.access_token || '';
+    }
+  } catch {
+    accessToken = '';
+  }
+
   let res;
   try {
-    res = await fetch('/api/razorpay/create-order', {
+    const endpoint = resolveApiEndpoint('create-order');
+    const headers = { 'Content-Type': 'application/json' };
+    if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+    if (endpoint.isEdge && endpoint.anonKey) headers.apikey = endpoint.anonKey;
+    res = await fetch(endpoint.url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({ orderId, orderNumber }),
     });
   } catch {
@@ -70,6 +98,54 @@ export async function createBackendRazorpayOrder(orderId, orderNumber = '') {
   return data;
 }
 
+export async function adminFetchGatewayStatus(accessToken) {
+  const endpoint = resolveApiEndpoint('status');
+  const headers = {};
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (endpoint.isEdge && endpoint.anonKey) headers.apikey = endpoint.anonKey;
+  const res = await fetch(endpoint.url, {
+    method: 'GET',
+    headers,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `Gateway status check failed (${res.status}).`);
+  return data;
+}
+
+export async function adminReconcileRazorpayOrder({ orderId, accessToken }) {
+  const endpoint = resolveApiEndpoint('reconcile');
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    ...(endpoint.isEdge && endpoint.anonKey ? { apikey: endpoint.anonKey } : {}),
+  };
+  const res = await fetch(endpoint.url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ orderId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `Reconciliation failed (${res.status}).`);
+  return data;
+}
+
+export async function adminInitiateRazorpayRefund({ orderId, amountInr, reason, accessToken }) {
+  const endpoint = resolveApiEndpoint('refund');
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+    ...(endpoint.isEdge && endpoint.anonKey ? { apikey: endpoint.anonKey } : {}),
+  };
+  const res = await fetch(endpoint.url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ orderId, amountInr, reason }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `Refund failed (${res.status}).`);
+  return data;
+}
+
 export async function verifyBackendRazorpayPayment({
   orderId,
   razorpay_order_id,
@@ -78,9 +154,14 @@ export async function verifyBackendRazorpayPayment({
 }) {
   let res;
   try {
-    res = await fetch('/api/razorpay/verify-payment', {
+    const endpoint = resolveApiEndpoint('verify-payment');
+    const headers = {
+      'Content-Type': 'application/json',
+      ...(endpoint.isEdge && endpoint.anonKey ? { apikey: endpoint.anonKey } : {}),
+    };
+    res = await fetch(endpoint.url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         orderId,
         razorpay_order_id,

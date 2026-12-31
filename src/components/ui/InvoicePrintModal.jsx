@@ -6,6 +6,11 @@ export function InvoicePrintModal({ invoice, order, onClose }) {
 
   const buyerAddr = invoice.buyer_address_snapshot || order?.shipping_address_snapshot || {};
   const isTaxInvoice = Boolean(invoice.is_tax_invoice && invoice.seller_gstin_snapshot);
+  const docTitle = invoice.is_credit_note
+    ? 'CREDIT NOTE'
+    : isTaxInvoice
+    ? 'TAX INVOICE'
+    : 'ORDER RECEIPT';
 
   return (
     <div
@@ -61,15 +66,18 @@ export function InvoicePrintModal({ invoice, order, onClose }) {
             </div>
 
             <div className="text-right">
-              <p className="text-sm font-extrabold uppercase tracking-wide">
-                {isTaxInvoice ? 'TAX INVOICE' : 'ORDER RECEIPT'}
-              </p>
+              <p className="text-sm font-extrabold uppercase tracking-wide">{docTitle}</p>
               <p className="mt-1">
                 Invoice #: <strong>{invoice.invoice_number}</strong>
               </p>
               <p>
                 Issue Date: <strong>{invoice.issue_date}</strong>
               </p>
+              {invoice.place_of_supply && (
+                <p>
+                  Place of Supply: <strong>{invoice.place_of_supply}</strong>
+                </p>
+              )}
               {order?.order_number && (
                 <p>
                   Order #: <strong>{order.order_number}</strong>

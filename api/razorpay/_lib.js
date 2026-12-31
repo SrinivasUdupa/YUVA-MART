@@ -221,6 +221,161 @@ export async function sendTransactionalEmail(cfg, { to, subject, html, text, eve
   return status;
 }
 
+export async function verifyBearerUser(req, cfg) {
+  const authHeader = String(req.headers?.authorization || '').trim();
+  if (!authHeader.toLowerCase().startsWith('bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  if (!token || !cfg.supabaseUrl || !cfg.supabaseServiceKey) return null;
+
+  const res = await fetch(`${cfg.supabaseUrl}/auth/v1/user`, {
+    headers: {
+      apikey: cfg.supabaseServiceKey,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!res.ok) return null;
+  return res.json().catch(() => null);
+}
+
+export async function verifyAdminJwt(req, cfg) {
+  const user = await verifyBearerUser(req, cfg);
+  if (!user?.id) {
+    return { ok: false, status: 401, error: 'Authentication required (valid Bearer token).' };
+  }
+  const admins = await supabaseAdminFetch(
+    cfg,
+    `admin_profiles?auth_user_id=eq.${encodeURIComponent(user.id)}&is_active=eq.true&select=id,email,full_name,user_roles!user_roles_user_id_fkey(is_active,role:roles(code,is_active))`
+  ).catch(() => []);
+
+  const admin = Array.isArray(admins) ? admins[0] : null;
+  const hasActiveRole = Boolean(
+    admin?.user_roles?.some((ur) => ur.is_active && ur.role?.is_active)
+  );
+  if (!admin || !hasActiveRole) {
+    return { ok: false, status: 403, error: 'Forbidden: active administrator role required.' };
+  }
+  return { ok: true, admin, user };
+}
+
+export async function syncVerifiedRazorpayPayment(
+  cfg,
+  { order, rzpPayment, mode = 'test', sourceLabel = 'Verification', webhookEventId = null }
+) {
+  const targetPaidStatus = mode === 'live' ? 'paid' : 'paid_test';
+  const rzpMethod = rzpPayment.method ? `razorpay_${rzpPayment.method}` : 'razorpay';
+  const nextOrderStatus = order.order_status === 'pending_review' ? 'confirmed' : order.order_status;
+
+  if (order.payment_status !== targetPaidStatus || order.razorpay_payment_id !== rzpPayment.id) {
+    await supabaseAdminFetch(cfg, `orders?id=eq.${encodeURIComponent(order.id)}`, {
+      method: 'PATCH',
+      body: {
+        payment_status: targetPaidStatus,
+        order_status: nextOrderStatus,
+        payment_mode: mode,
+        payment_method: rzpMethod,
+        razorpay_order_id: rzpPayment.order_id || order.razorpay_order_id,
+        razorpay_payment_id: rzpPayment.id,
+        transaction_reference: rzpPayment.id,
+      },
+    });
+  }
+
+  // Prevent duplicate payment records for the same razorpay_payment_id + targetPaidStatus
+  const existingPaidRecs = await supabaseAdminFetch(
+    cfg,
+    `order_payment_records?order_id=eq.${encodeURIComponent(order.id)}&razorpay_payment_id=eq.${encodeURIComponent(rzpPayment.id)}&payment_status=eq.${encodeURIComponent(targetPaidStatus)}&select=id`
+  ).catch(() => []);
+
+  if (!Array.isArray(existingPaidRecs) || existingPaidRecs.length === 0) {
+    await supabaseAdminFetch(cfg, 'order_payment_records', {
+      method: 'POST',
+      body: {
+        order_id: order.id,
+        payment_method_label: `Razorpay ${mode === 'live' ? 'Live' : 'Test'} (${rzpPayment.method || 'online'})`,
+        payment_status: targetPaidStatus,
+        reference_number: rzpPayment.id,
+        amount: Number(order.grand_total_amount || 0),
+        currency: 'INR',
+        is_refund: false,
+        reason: `${sourceLabel}: Razorpay ${mode.toUpperCase()} payment verified`,
+        notes: `Razorpay order ${rzpPayment.order_id || order.razorpay_order_id}`,
+        payment_mode: mode,
+        payment_method: rzpMethod,
+        gateway_provider: mode === 'live' ? 'razorpay_live' : 'razorpay_test',
+        razorpay_order_id: rzpPayment.order_id || order.razorpay_order_id,
+        razorpay_payment_id: rzpPayment.id,
+        razorpay_signature_verified: true,
+        webhook_event_id: webhookEventId || null,
+        metadata: {
+          test_mode: mode === 'test',
+          razorpay_status: rzpPayment.status,
+          razorpay_method: rzpPayment.method || null,
+        },
+      },
+    });
+  }
+
+  if (order.order_status === 'pending_review') {
+    await supabaseAdminFetch(cfg, 'order_status_history', {
+      method: 'POST',
+      body: {
+        order_id: order.id,
+        previous_status: 'pending_review',
+        new_status: 'confirmed',
+        reason: `Razorpay ${mode.toUpperCase()} payment verified (${rzpPayment.id})`,
+      },
+    }).catch(() => {});
+  }
+
+  if (order.coupon_code_snapshot && order.payment_status !== targetPaidStatus) {
+    const coupons = await supabaseAdminFetch(
+      cfg,
+      `coupons?code=eq.${encodeURIComponent(order.coupon_code_snapshot)}&select=id,used_count`
+    ).catch(() => []);
+    if (Array.isArray(coupons) && coupons[0]) {
+      await supabaseAdminFetch(cfg, `coupons?id=eq.${encodeURIComponent(coupons[0].id)}`, {
+        method: 'PATCH',
+        body: { used_count: Number(coupons[0].used_count || 0) + 1 },
+      }).catch(() => {});
+    }
+  }
+
+  if (order.customer_id) {
+    const carts = await supabaseAdminFetch(
+      cfg,
+      `carts?customer_id=eq.${encodeURIComponent(order.customer_id)}&select=id`
+    ).catch(() => []);
+    for (const c of carts || []) {
+      await supabaseAdminFetch(cfg, `cart_items?cart_id=eq.${encodeURIComponent(c.id)}`, {
+        method: 'DELETE',
+      }).catch(() => {});
+    }
+  }
+
+  const invSettings = await supabaseAdminFetch(
+    cfg,
+    'invoice_settings?singleton_key=eq.true&select=is_configured'
+  ).catch(() => []);
+  if (invSettings?.[0]?.is_configured) {
+    await supabaseAdminFetch(cfg, 'rpc/generate_order_invoice', {
+      method: 'POST',
+      body: { p_order_id: order.id },
+    }).catch(() => {});
+  }
+
+  if (order.customer_email_snapshot && order.payment_status !== targetPaidStatus) {
+    await sendTransactionalEmail(cfg, {
+      to: order.customer_email_snapshot,
+      subject: `Yuva Mart — Order ${order.order_number} Confirmed`,
+      text: `Thank you for shopping with Yuva Mart! Your payment (${rzpPayment.id}) for order ${order.order_number} of ₹${order.grand_total_amount} has been verified.`,
+      eventType: 'order.payment_confirmed',
+      orderId: order.id,
+    });
+  }
+
+  return { targetPaidStatus, nextOrderStatus, rzpMethod };
+}
+
 export async function readRawBody(req) {
   if (typeof req.body === 'string') return req.body;
   if (Buffer.isBuffer(req.body)) return req.body.toString('utf8');

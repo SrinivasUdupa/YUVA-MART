@@ -11,6 +11,8 @@ import {
   verifyRazorpayCheckoutSignature,
   verifyRazorpayWebhookSignature,
 } from '../../../api/razorpay/_lib';
+import { maskKey } from '../../../api/razorpay/status';
+import { PAYMENT_STATUSES, STATUS_BADGE_META } from '../../lib/constants';
 
 const mockClearCart = vi.fn();
 const mockSetCouponCode = vi.fn();
@@ -476,5 +478,44 @@ describe('Razorpay Test Mode + Cash on Delivery Checkout', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+
+  it('masks Razorpay keys, supports authorized/cancelled statuses, and renders CREDIT NOTE invoices', () => {
+    const masked = maskKey('rzp_test_UIWU1XZyT5xekj');
+    expect(masked).toContain('****');
+    expect(masked).not.toContain('UIWU1XZyT5xe');
+
+    expect(PAYMENT_STATUSES.some((s) => s.value === 'authorized')).toBe(true);
+    expect(PAYMENT_STATUSES.some((s) => s.value === 'cancelled')).toBe(true);
+    expect(STATUS_BADGE_META.authorized).toBeDefined();
+
+    render(
+      <InvoicePrintModal
+        invoice={{
+          invoice_number: 'CN-YM-INV-00001',
+          issue_date: '2026-12-31',
+          place_of_supply: 'Karnataka',
+          is_credit_note: true,
+          is_tax_invoice: true,
+          seller_gstin_snapshot: '29ABCDE1234F1Z5',
+          seller_legal_name_snapshot: 'Yuva Mart Retail',
+          buyer_name_snapshot: 'Aarav Rao',
+          subtotal_amount: 500,
+          discount_amount: 0,
+          taxable_amount: 423.73,
+          cgst_amount: 38.14,
+          sgst_amount: 38.14,
+          igst_amount: 0,
+          shipping_amount: 0,
+          cod_charge_amount: 0,
+          grand_total_amount: 500,
+          items: [],
+        }}
+        order={{ order_number: 'YM-1', payment_method: 'razorpay', payment_status: 'refunded' }}
+        onClose={vi.fn()}
+      />
+    );
+    expect(screen.getByText('CREDIT NOTE')).toBeTruthy();
+    expect(screen.getByText(/Karnataka/)).toBeTruthy();
   });
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Banknote, FileText } from 'lucide-react';
+import { ArrowLeft, Banknote, FileText, RefreshCw } from 'lucide-react';
 import {
   createOrUpdateFulfilment,
   generateOrderInvoiceAdmin,
@@ -11,6 +11,8 @@ import {
   updateOrderRequestStatus,
   updateOrderStatus,
 } from '../services/orderService';
+import { adminReconcileRazorpayOrder } from '../lib/razorpaySdk';
+import { supabase } from '../lib/supabase';
 import { FULFILMENT_STATUSES, ORDER_REQUEST_STATUSES, ORDER_STATUSES, PAYMENT_STATUSES, SHIPMENT_STATUSES } from '../lib/constants';
 import { formatDateTime, formatINR } from '../lib/formatters';
 import { useAuth } from '../context/AuthContext';
@@ -89,6 +91,16 @@ export function OrderDetailPage() {
 
   const handlePaymentSubmit = async (e) => {
     e.preventDefault();
+    const isUnverifiedRazorpay =
+      String(order?.payment_method || '').toLowerCase().startsWith('razorpay') &&
+      !order?.razorpay_payment_id;
+    if (isUnverifiedRazorpay && ['paid', 'paid_test'].includes(payForm.payment_status)) {
+      toast.error(
+        'Gateway verification required',
+        'Cannot manually mark an unverified Razorpay order as paid. Use Reconcile with Razorpay instead.'
+      );
+      return;
+    }
     try {
       await recordOrderPaymentStatus({ order, payload: payForm, actor: adminProfile });
       toast.success('Payment record saved');
@@ -547,6 +559,28 @@ export function OrderDetailPage() {
               <FileText className="h-3.5 w-3.5" aria-hidden="true" />
               {invoice ? `View Invoice (${invoice.invoice_number})` : 'Generate / View Invoice'}
             </button>
+            {order.razorpay_order_id && (
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const { data: sess } = (await supabase?.auth.getSession()) || {};
+                    const res = await adminReconcileRazorpayOrder({
+                      orderId: order.id,
+                      accessToken: sess?.session?.access_token || '',
+                    });
+                    toast.success('Reconciliation result', res.message);
+                    load();
+                  } catch (err) {
+                    toast.error('Reconciliation failed', err?.message);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-blue-300 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-900 hover:bg-blue-100"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                Reconcile with Razorpay
+              </button>
+            )}
           </div>
         </form>
 

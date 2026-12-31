@@ -248,3 +248,44 @@ export async function generateOrderInvoiceAdmin(orderId, actor) {
   });
   return data;
 }
+
+export async function listPaymentTransactions({
+  search = '',
+  paymentStatus = '',
+  paymentMode = '',
+  fromDate = '',
+  toDate = '',
+  page = 1,
+  pageSize = 25,
+} = {}) {
+  const sb = requireSupabase();
+  let query = sb
+    .from('order_payment_records')
+    .select(
+      `
+      *,
+      order:orders!inner(
+        id, order_number, customer_id, customer_name_snapshot, customer_email_snapshot,
+        customer_phone_snapshot, payment_status, payment_mode, payment_method,
+        razorpay_order_id, razorpay_payment_id, grand_total_amount, placed_at
+      )
+    `,
+      { count: 'exact' }
+    )
+    .order('created_at', { ascending: false });
+
+  if (paymentStatus) query = query.eq('payment_status', paymentStatus);
+  if (paymentMode) query = query.eq('payment_mode', paymentMode);
+  if (fromDate) query = query.gte('created_at', `${fromDate}T00:00:00.000Z`);
+  if (toDate) query = query.lte('created_at', `${toDate}T23:59:59.999Z`);
+  if (search) {
+    query = query.or(
+      `reference_number.ilike.%${search}%,razorpay_order_id.ilike.%${search}%,razorpay_payment_id.ilike.%${search}%`
+    );
+  }
+
+  const from = (page - 1) * pageSize;
+  const { data, count, error } = await query.range(from, from + pageSize - 1);
+  if (error) throw error;
+  return { rows: data || [], count: count || 0 };
+}

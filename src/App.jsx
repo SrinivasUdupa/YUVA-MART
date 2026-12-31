@@ -48,6 +48,7 @@ const PricingPage = lazy(() => import('./pages/PricingPage').then((m) => ({ defa
 const PromotionsPage = lazy(() => import('./pages/PromotionsPage').then((m) => ({ default: m.PromotionsPage })));
 const OrdersPage = lazy(() => import('./pages/OrdersPage').then((m) => ({ default: m.OrdersPage })));
 const OrderDetailPage = lazy(() => import('./pages/OrderDetailPage').then((m) => ({ default: m.OrderDetailPage })));
+const PaymentsPage = lazy(() => import('./pages/PaymentsPage').then((m) => ({ default: m.PaymentsPage })));
 const CustomersPage = lazy(() => import('./pages/CustomersPage').then((m) => ({ default: m.CustomersPage })));
 const BannersPage = lazy(() => import('./pages/BannersPage').then((m) => ({ default: m.BannersPage })));
 const TaxSettingsPage = lazy(() => import('./pages/TaxSettingsPage').then((m) => ({ default: m.TaxSettingsPage })));
@@ -138,6 +139,7 @@ export default function App() {
                         <Route path="promotions" element={<PromotionsPage />} />
                         <Route path="orders" element={<OrdersPage />} />
                         <Route path="orders/:id" element={<OrderDetailPage />} />
+                        <Route path="payments" element={<PaymentsPage />} />
                         <Route path="customers" element={<CustomersPage />} />
                         <Route path="banners" element={<BannersPage />} />
                         <Route path="tax-settings" element={<TaxSettingsPage />} />

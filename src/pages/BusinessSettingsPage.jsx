@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getStoreAndInvoiceSettings, updateInvoiceSettings, updateStoreSettings } from '../services/contentSettingsService';
+import { adminFetchGatewayStatus } from '../lib/razorpaySdk';
+import { supabase } from '../lib/supabase';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -13,6 +15,7 @@ export function BusinessSettingsPage() {
   const [data, setData] = useState(null);
   const [form, setForm] = useState(null);
   const [invForm, setInvForm] = useState(null);
+  const [gatewayStatus, setGatewayStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingInv, setSavingInv] = useState(false);
@@ -48,6 +51,12 @@ export function BusinessSettingsPage() {
           terms_and_conditions: res.invoice.terms_and_conditions || '',
           footer_note: res.invoice.footer_note || '',
         });
+      }
+      const { data: sess } = (await supabase?.auth.getSession()) || {};
+      if (sess?.session?.access_token) {
+        adminFetchGatewayStatus(sess.session.access_token)
+          .then(setGatewayStatus)
+          .catch(() => {});
       }
     } catch (err) {
       setError(err?.message || 'Failed to load business settings.');
@@ -315,6 +324,44 @@ export function BusinessSettingsPage() {
                 </button>
               </div>
             </form>
+          )}
+
+          {gatewayStatus && (
+            <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+              <h2 className="mb-3 text-base font-semibold text-[#222222]">
+                Backend Gateway &amp; Notification Connection Status (Masked)
+              </h2>
+              <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-5">
+                <div className="rounded-lg bg-[#F7F7F7] p-3">
+                  <dt className="text-slate-500">Razorpay Key</dt>
+                  <dd className="mt-1 font-mono font-bold text-[#222222]">
+                    {gatewayStatus.maskedKeyId || 'Not Set'}
+                  </dd>
+                </div>
+                <div className="rounded-lg bg-[#F7F7F7] p-3">
+                  <dt className="text-slate-500">Key Mode</dt>
+                  <dd className="mt-1 font-bold uppercase text-[#222222]">{gatewayStatus.keyMode}</dd>
+                </div>
+                <div className="rounded-lg bg-[#F7F7F7] p-3">
+                  <dt className="text-slate-500">Webhook Secret</dt>
+                  <dd className="mt-1 font-bold">
+                    {gatewayStatus.webhookConfigured ? 'Configured' : 'Not Configured'}
+                  </dd>
+                </div>
+                <div className="rounded-lg bg-[#F7F7F7] p-3">
+                  <dt className="text-slate-500">Supabase Service Role</dt>
+                  <dd className="mt-1 font-bold">
+                    {gatewayStatus.supabaseServiceConfigured ? 'Configured' : 'Missing'}
+                  </dd>
+                </div>
+                <div className="rounded-lg bg-[#F7F7F7] p-3">
+                  <dt className="text-slate-500">Email (Resend)</dt>
+                  <dd className="mt-1 font-bold">
+                    {gatewayStatus.emailConfigured ? 'Configured' : 'Log-Only Mode'}
+                  </dd>
+                </div>
+              </dl>
+            </section>
           )}
         </div>
       )}

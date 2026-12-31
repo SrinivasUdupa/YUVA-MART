@@ -3,6 +3,7 @@ import {
   readRawBody,
   sendTransactionalEmail,
   supabaseAdminFetch,
+  syncVerifiedRazorpayPayment,
   validateTestModeRazorpayConfig,
   verifyRazorpayWebhookSignature,
 } from './_lib.js';
@@ -58,52 +59,51 @@ export default async function handler(req, res) {
     const event = payload?.event || '';
     const paymentEntity = payload?.payload?.payment?.entity || {};
     const orderEntity = payload?.payload?.order?.entity || {};
+    const refundEntity = payload?.payload?.refund?.entity || {};
 
     const razorpayOrderId = paymentEntity.order_id || orderEntity.id || null;
-    const razorpayPaymentId = paymentEntity.id || null;
+    const razorpayPaymentId = paymentEntity.id || refundEntity.payment_id || null;
 
-    if (!razorpayOrderId) {
-      return res.status(200).json({ received: true, ignored: 'No razorpay order_id in payload' });
+    let order = null;
+    if (razorpayOrderId) {
+      const orders = await supabaseAdminFetch(
+        cfg,
+        `orders?razorpay_order_id=eq.${encodeURIComponent(razorpayOrderId)}&select=id,customer_id,order_number,order_status,payment_status,razorpay_order_id,razorpay_payment_id,grand_total_amount,coupon_code_snapshot,customer_email_snapshot`
+      );
+      order = Array.isArray(orders) ? orders[0] : null;
+    } else if (razorpayPaymentId) {
+      const orders = await supabaseAdminFetch(
+        cfg,
+        `orders?razorpay_payment_id=eq.${encodeURIComponent(razorpayPaymentId)}&select=id,customer_id,order_number,order_status,payment_status,razorpay_order_id,razorpay_payment_id,grand_total_amount,coupon_code_snapshot,customer_email_snapshot`
+      );
+      order = Array.isArray(orders) ? orders[0] : null;
     }
 
-    const orders = await supabaseAdminFetch(
-      cfg,
-      `orders?razorpay_order_id=eq.${encodeURIComponent(razorpayOrderId)}&select=id,order_number,order_status,payment_status,grand_total_amount,customer_email_snapshot`
-    );
-    const order = Array.isArray(orders) ? orders[0] : null;
     if (!order) {
       return res.status(200).json({ received: true, ignored: 'Order not found' });
     }
 
-    const targetPaidStatus = cfgCheck.mode === 'live' ? 'paid' : 'paid_test';
-
-    if (event === 'payment.captured' || event === 'order.paid') {
-      if (order.payment_status !== 'paid_test' && order.payment_status !== 'paid') {
-        const nextStatus = order.order_status === 'pending_review' ? 'confirmed' : order.order_status;
+    if (event === 'payment.authorized') {
+      if (!['paid', 'paid_test', 'refunded', 'partially_refunded'].includes(order.payment_status)) {
         await supabaseAdminFetch(cfg, `orders?id=eq.${encodeURIComponent(order.id)}`, {
           method: 'PATCH',
           body: {
-            payment_status: targetPaidStatus,
-            order_status: nextStatus,
-            payment_mode: cfgCheck.mode,
-            payment_method: paymentEntity.method ? `razorpay_${paymentEntity.method}` : 'razorpay',
-            razorpay_payment_id: razorpayPaymentId,
-            transaction_reference: razorpayPaymentId,
+            payment_status: 'authorized',
+            razorpay_payment_id: razorpayPaymentId || order.razorpay_payment_id,
           },
         });
       }
-
       await supabaseAdminFetch(cfg, 'order_payment_records', {
         method: 'POST',
         body: {
           order_id: order.id,
-          payment_method_label: `Razorpay Webhook (${event})`,
-          payment_status: targetPaidStatus,
+          payment_method_label: 'Razorpay Webhook (payment.authorized)',
+          payment_status: 'authorized',
           reference_number: razorpayPaymentId || razorpayOrderId,
           amount: Number(order.grand_total_amount || 0),
           currency: 'INR',
           is_refund: false,
-          reason: `Verified Razorpay webhook event: ${event}`,
+          reason: 'Payment authorized; awaiting capture',
           payment_mode: cfgCheck.mode,
           payment_method: paymentEntity.method ? `razorpay_${paymentEntity.method}` : 'razorpay',
           gateway_provider: cfgCheck.mode === 'live' ? 'razorpay_live' : 'razorpay_test',
@@ -114,29 +114,21 @@ export default async function handler(req, res) {
           metadata: { webhook_event: event, test_mode: cfgCheck.mode === 'test' },
         },
       });
-
-      const invSettings = await supabaseAdminFetch(
-        cfg,
-        'invoice_settings?singleton_key=eq.true&select=is_configured'
-      ).catch(() => []);
-      if (invSettings?.[0]?.is_configured) {
-        await supabaseAdminFetch(cfg, 'rpc/generate_order_invoice', {
-          method: 'POST',
-          body: { p_order_id: order.id },
-        }).catch(() => {});
-      }
-
-      if (order.customer_email_snapshot) {
-        await sendTransactionalEmail(cfg, {
-          to: order.customer_email_snapshot,
-          subject: `Yuva Mart — Payment Confirmed for Order ${order.order_number}`,
-          text: `Your payment (${razorpayPaymentId}) for order ${order.order_number} is confirmed.`,
-          eventType: `webhook.${event}`,
-          orderId: order.id,
-        });
-      }
+    } else if (event === 'payment.captured' || event === 'order.paid') {
+      await syncVerifiedRazorpayPayment(cfg, {
+        order,
+        rzpPayment: {
+          id: razorpayPaymentId || order.razorpay_payment_id,
+          order_id: razorpayOrderId || order.razorpay_order_id,
+          method: paymentEntity.method || 'online',
+          status: paymentEntity.status || 'captured',
+        },
+        mode: cfgCheck.mode,
+        sourceLabel: `Webhook (${event})`,
+        webhookEventId: eventId || null,
+      });
     } else if (event === 'payment.failed') {
-      if (order.payment_status !== 'paid_test' && order.payment_status !== 'paid') {
+      if (!['paid', 'paid_test', 'refunded', 'partially_refunded'].includes(order.payment_status)) {
         await supabaseAdminFetch(cfg, `orders?id=eq.${encodeURIComponent(order.id)}`, {
           method: 'PATCH',
           body: {
@@ -145,7 +137,6 @@ export default async function handler(req, res) {
           },
         });
       }
-
       await supabaseAdminFetch(cfg, 'order_payment_records', {
         method: 'POST',
         body: {
@@ -165,6 +156,79 @@ export default async function handler(req, res) {
           razorpay_signature_verified: true,
           webhook_event_id: eventId || null,
           metadata: { webhook_event: event, test_mode: cfgCheck.mode === 'test' },
+        },
+      });
+    } else if (event === 'refund.processed') {
+      const refundInr = Math.round(Number(refundEntity.amount || 0)) / 100;
+      const prevRefunds = await supabaseAdminFetch(
+        cfg,
+        `order_payment_records?order_id=eq.${encodeURIComponent(order.id)}&is_refund=eq.true&select=amount,reference_number`
+      ).catch(() => []);
+      const alreadyRecorded = (prevRefunds || []).some((r) => r.reference_number === refundEntity.id);
+      const totalRefunded =
+        (prevRefunds || []).reduce((s, r) => s + Number(r.amount || 0), 0) +
+        (alreadyRecorded ? 0 : refundInr);
+      const nextPayStatus =
+        totalRefunded >= Number(order.grand_total_amount || 0) ? 'refunded' : 'partially_refunded';
+
+      await supabaseAdminFetch(cfg, `orders?id=eq.${encodeURIComponent(order.id)}`, {
+        method: 'PATCH',
+        body: { payment_status: nextPayStatus },
+      });
+
+      if (!alreadyRecorded) {
+        await supabaseAdminFetch(cfg, 'order_payment_records', {
+          method: 'POST',
+          body: {
+            order_id: order.id,
+            payment_method_label: 'Razorpay Webhook (refund.processed)',
+            payment_status: nextPayStatus,
+            reference_number: refundEntity.id || razorpayPaymentId,
+            amount: refundInr,
+            currency: 'INR',
+            is_refund: true,
+            reason: refundEntity.notes?.reason || 'Razorpay refund processed',
+            payment_mode: cfgCheck.mode,
+            payment_method: 'razorpay',
+            gateway_provider: cfgCheck.mode === 'live' ? 'razorpay_live' : 'razorpay_test',
+            razorpay_order_id: order.razorpay_order_id,
+            razorpay_payment_id: razorpayPaymentId,
+            razorpay_signature_verified: true,
+            webhook_event_id: eventId || null,
+            metadata: { webhook_event: event, refund_id: refundEntity.id },
+          },
+        });
+      }
+
+      if (order.customer_email_snapshot) {
+        await sendTransactionalEmail(cfg, {
+          to: order.customer_email_snapshot,
+          subject: `Yuva Mart — Refund Processed for Order ${order.order_number}`,
+          text: `Your refund of ₹${refundInr.toFixed(2)} (${refundEntity.id}) for order ${order.order_number} has been processed.`,
+          eventType: 'refund.processed',
+          orderId: order.id,
+        });
+      }
+    } else if (event === 'refund.failed') {
+      await supabaseAdminFetch(cfg, 'order_payment_records', {
+        method: 'POST',
+        body: {
+          order_id: order.id,
+          payment_method_label: 'Razorpay Webhook (refund.failed)',
+          payment_status: 'failed',
+          reference_number: refundEntity.id || razorpayPaymentId || order.order_number,
+          amount: Math.round(Number(refundEntity.amount || 0)) / 100,
+          currency: 'INR',
+          is_refund: true,
+          reason: 'Razorpay refund failed',
+          payment_mode: cfgCheck.mode,
+          payment_method: 'razorpay',
+          gateway_provider: cfgCheck.mode === 'live' ? 'razorpay_live' : 'razorpay_test',
+          razorpay_order_id: order.razorpay_order_id,
+          razorpay_payment_id: razorpayPaymentId,
+          razorpay_signature_verified: true,
+          webhook_event_id: eventId || null,
+          metadata: { webhook_event: event, refund_id: refundEntity.id },
         },
       });
     }

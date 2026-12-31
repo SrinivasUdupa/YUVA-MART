@@ -10,7 +10,9 @@ Status: Phase 1 Admin Panel + Phase 2 Customer Storefront + Phase 3 (Step 8) Raz
 - **Serverless Backend (`api/razorpay/*.js` on Vercel):**
   - `POST /api/razorpay/create-order` — reads server-calculated `orders.grand_total_amount` from Supabase and creates Razorpay Order via Basic Auth (`RAZORPAY_KEY_ID:RAZORPAY_KEY_SECRET`).
   - `POST /api/razorpay/verify-payment` — verifies HMAC-SHA256 signature & Razorpay Payments API, updates `orders` (`paid_test` in test mode / `paid` in live mode), logs `order_payment_records`, increments coupon usage, clears cart, generates invoice (if configured), and dispatches/logs confirmation email.
-  - `POST /api/razorpay/webhook` — verifies `x-razorpay-signature` and deduplicates via `webhook_event_id`.
+  - `POST /api/razorpay/webhook` — verifies `x-razorpay-signature` and deduplicates via `webhook_event_id` (`payment.authorized`, `payment.captured`, `payment.failed`, `order.paid`, `refund.processed`, `refund.failed`).
+  - `POST /api/razorpay/refund`, `POST /api/razorpay/reconcile`, `GET /api/razorpay/status` — Admin-JWT-protected endpoints (`verifyAdminJwt`) for Razorpay refunds, reconciliation, and masked connection status.
+- **Admin Payments Dashboard:** `/admin/payments` (`PaymentsPage.jsx`) with search, filters, date range, CSV export, reconciliation, and refund modal.
 - **Shared UI & Services:**
   - `src/lib/razorpaySdk.js` — loads official `https://checkout.razorpay.com/v1/checkout.js`.
   - `src/components/ui/InvoicePrintModal.jsx` — printable/PDF Tax Invoice & Order Receipt viewer shared by Customer and Admin order detail pages.

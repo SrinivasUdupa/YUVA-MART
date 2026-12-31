@@ -17,6 +17,9 @@ function razorpayLocalApiPlugin() {
         '/api/razorpay/create-order': () => import('./api/razorpay/create-order.js'),
         '/api/razorpay/verify-payment': () => import('./api/razorpay/verify-payment.js'),
         '/api/razorpay/webhook': () => import('./api/razorpay/webhook.js'),
+        '/api/razorpay/refund': () => import('./api/razorpay/refund.js'),
+        '/api/razorpay/reconcile': () => import('./api/razorpay/reconcile.js'),
+        '/api/razorpay/status': () => import('./api/razorpay/status.js'),
       };
 
       server.middlewares.use(async (req, res, next) => {

@@ -5,6 +5,7 @@ import {
   readRawBody,
   supabaseAdminFetch,
   validateTestModeRazorpayConfig,
+  verifyBearerUser,
 } from './_lib.js';
 
 export default async function handler(req, res) {
@@ -37,7 +38,7 @@ export default async function handler(req, res) {
 
     const orders = await supabaseAdminFetch(
       cfg,
-      `orders?id=eq.${encodeURIComponent(orderId)}&select=id,order_number,grand_total_amount,currency,payment_status,payment_method,razorpay_order_id`
+      `orders?id=eq.${encodeURIComponent(orderId)}&select=id,order_number,customer_id,grand_total_amount,currency,payment_status,payment_method,razorpay_order_id,customer:customers(auth_user_id)`
     );
     const order = Array.isArray(orders) ? orders[0] : null;
 
@@ -47,6 +48,15 @@ export default async function handler(req, res) {
 
     if (orderNumber && order.order_number !== orderNumber) {
       return res.status(403).json({ error: 'Order reference mismatch.' });
+    }
+
+    // Enforce ownership when order belongs to a registered customer
+    const ownerAuthId = order.customer?.auth_user_id || null;
+    if (ownerAuthId) {
+      const caller = await verifyBearerUser(req, cfg);
+      if (!caller || caller.id !== ownerAuthId) {
+        return res.status(403).json({ error: 'Unauthorized: you do not own this order.' });
+      }
     }
 
     if (order.payment_status === 'paid' || order.payment_status === 'paid_test') {
@@ -86,6 +96,26 @@ export default async function handler(req, res) {
         payment_status: 'pending',
       },
     });
+
+    await supabaseAdminFetch(cfg, 'order_payment_records', {
+      method: 'POST',
+      body: {
+        order_id: order.id,
+        payment_method_label: `Razorpay ${cfgCheck.mode === 'live' ? 'Live' : 'Test'} (Attempt)`,
+        payment_status: 'pending',
+        reference_number: rzpOrder.id,
+        amount: Number(order.grand_total_amount || 0),
+        currency: 'INR',
+        is_refund: false,
+        reason: 'Razorpay order created; awaiting customer checkout completion',
+        payment_mode: cfgCheck.mode,
+        payment_method: 'razorpay',
+        gateway_provider: cfgCheck.mode === 'live' ? 'razorpay_live' : 'razorpay_test',
+        razorpay_order_id: rzpOrder.id,
+        razorpay_signature_verified: false,
+        metadata: { test_mode: cfgCheck.mode === 'test', attempt: true },
+      },
+    }).catch(() => {});
 
     return res.status(200).json({
       keyId: cfg.razorpayKeyId,

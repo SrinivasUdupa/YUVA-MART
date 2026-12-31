@@ -5,6 +5,7 @@ import {
   readRawBody,
   sendTransactionalEmail,
   supabaseAdminFetch,
+  syncVerifiedRazorpayPayment,
   validateTestModeRazorpayConfig,
   verifyRazorpayCheckoutSignature,
 } from './_lib.js';
@@ -149,8 +150,23 @@ export default async function handler(req, res) {
       rzpPayment.order_id !== razorpayOrderId ||
       rzpPayment.currency !== 'INR' ||
       Number(rzpPayment.amount) !== expectedPaise ||
-      !['captured', 'authorized'].includes(rzpPayment.status)
+      rzpPayment.status !== 'captured'
     ) {
+      if (rzpPayment.status === 'authorized' && rzpPayment.order_id === razorpayOrderId) {
+        await supabaseAdminFetch(cfg, `orders?id=eq.${encodeURIComponent(order.id)}`, {
+          method: 'PATCH',
+          body: {
+            payment_status: 'authorized',
+            razorpay_payment_id: razorpayPaymentId,
+          },
+        }).catch(() => {});
+        return res.status(202).json({
+          verified: false,
+          pendingCapture: true,
+          error: 'Payment is authorized and awaiting capture confirmation from Razorpay.',
+        });
+      }
+
       await recordFailedAttempt(cfg, order, {
         razorpayOrderId,
         razorpayPaymentId,
@@ -159,121 +175,25 @@ export default async function handler(req, res) {
       });
       return res.status(400).json({
         verified: false,
-        error: 'Payment amount, currency, or status did not match the server order.',
+        error: 'Payment amount, currency, or capture status did not match the server order.',
       });
     }
 
-    const rzpMethod = rzpPayment.method ? `razorpay_${rzpPayment.method}` : 'razorpay';
-    const nextOrderStatus = order.order_status === 'pending_review' ? 'confirmed' : order.order_status;
-
-    await supabaseAdminFetch(cfg, `orders?id=eq.${encodeURIComponent(order.id)}`, {
-      method: 'PATCH',
-      body: {
-        payment_status: targetPaidStatus,
-        order_status: nextOrderStatus,
-        payment_mode: cfgCheck.mode,
-        payment_method: rzpMethod,
-        razorpay_order_id: razorpayOrderId,
-        razorpay_payment_id: razorpayPaymentId,
-        transaction_reference: razorpayPaymentId,
-      },
+    const synced = await syncVerifiedRazorpayPayment(cfg, {
+      order,
+      rzpPayment,
+      mode: cfgCheck.mode,
+      sourceLabel: 'Checkout Callback',
     });
-
-    await supabaseAdminFetch(cfg, 'order_payment_records', {
-      method: 'POST',
-      body: {
-        order_id: order.id,
-        payment_method_label: `Razorpay ${cfgCheck.mode === 'live' ? 'Live' : 'Test'} (${rzpPayment.method || 'online'})`,
-        payment_status: targetPaidStatus,
-        reference_number: razorpayPaymentId,
-        amount: Number(order.grand_total_amount || 0),
-        currency: 'INR',
-        is_refund: false,
-        reason: `Razorpay ${cfgCheck.mode.toUpperCase()} payment verified via HMAC-SHA256 & Payments API`,
-        notes: `Razorpay order ${razorpayOrderId}`,
-        payment_mode: cfgCheck.mode,
-        payment_method: rzpMethod,
-        gateway_provider: cfgCheck.mode === 'live' ? 'razorpay_live' : 'razorpay_test',
-        razorpay_order_id: razorpayOrderId,
-        razorpay_payment_id: razorpayPaymentId,
-        razorpay_signature_verified: true,
-        metadata: {
-          test_mode: cfgCheck.mode === 'test',
-          razorpay_status: rzpPayment.status,
-          razorpay_method: rzpPayment.method || null,
-        },
-      },
-    });
-
-    if (order.order_status === 'pending_review') {
-      await supabaseAdminFetch(cfg, 'order_status_history', {
-        method: 'POST',
-        body: {
-          order_id: order.id,
-          previous_status: 'pending_review',
-          new_status: 'confirmed',
-          reason: `Razorpay ${cfgCheck.mode.toUpperCase()} payment verified (${razorpayPaymentId})`,
-        },
-      });
-    }
-
-    // Increment coupon used_count once on first successful verification
-    if (order.coupon_code_snapshot && order.payment_status !== targetPaidStatus) {
-      const coupons = await supabaseAdminFetch(
-        cfg,
-        `coupons?code=eq.${encodeURIComponent(order.coupon_code_snapshot)}&select=id,used_count`
-      ).catch(() => []);
-      if (Array.isArray(coupons) && coupons[0]) {
-        await supabaseAdminFetch(cfg, `coupons?id=eq.${encodeURIComponent(coupons[0].id)}`, {
-          method: 'PATCH',
-          body: { used_count: Number(coupons[0].used_count || 0) + 1 },
-        }).catch(() => {});
-      }
-    }
-
-    // Clear authenticated customer's DB cart
-    if (order.customer_id) {
-      const carts = await supabaseAdminFetch(
-        cfg,
-        `carts?customer_id=eq.${encodeURIComponent(order.customer_id)}&select=id`
-      ).catch(() => []);
-      for (const c of carts || []) {
-        await supabaseAdminFetch(cfg, `cart_items?cart_id=eq.${encodeURIComponent(c.id)}`, {
-          method: 'DELETE',
-        }).catch(() => {});
-      }
-    }
-
-    // Generate immutable invoice if invoice_settings is configured
-    const invSettings = await supabaseAdminFetch(
-      cfg,
-      'invoice_settings?singleton_key=eq.true&select=is_configured'
-    ).catch(() => []);
-    if (invSettings?.[0]?.is_configured) {
-      await supabaseAdminFetch(cfg, 'rpc/generate_order_invoice', {
-        method: 'POST',
-        body: { p_order_id: order.id },
-      }).catch(() => {});
-    }
-
-    if (order.customer_email_snapshot) {
-      await sendTransactionalEmail(cfg, {
-        to: order.customer_email_snapshot,
-        subject: `Yuva Mart — Order ${order.order_number} Confirmed`,
-        text: `Thank you for shopping with Yuva Mart! Your payment (${razorpayPaymentId}) for order ${order.order_number} of ₹${order.grand_total_amount} has been verified.`,
-        eventType: 'order.payment_confirmed',
-        orderId: order.id,
-      });
-    }
 
     return res.status(200).json({
       verified: true,
       orderId: order.id,
       orderNumber: order.order_number,
-      orderStatus: nextOrderStatus,
-      paymentStatus: targetPaidStatus,
+      orderStatus: synced.nextOrderStatus,
+      paymentStatus: synced.targetPaidStatus,
       paymentMode: cfgCheck.mode,
-      paymentMethod: rzpMethod,
+      paymentMethod: synced.rzpMethod,
       razorpayOrderId,
       razorpayPaymentId,
       amount: order.grand_total_amount,

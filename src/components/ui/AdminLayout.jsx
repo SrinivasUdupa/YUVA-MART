@@ -6,6 +6,7 @@ import {
   BadgePercent,
   Bell,
   Boxes,
+  CreditCard,
   FolderTree,
   Image,
   IndianRupee,
@@ -54,6 +55,7 @@ const NAV_SECTIONS = [
     heading: 'Operations',
     items: [
       { label: 'Orders', to: '/admin/orders', icon: ShoppingBag },
+      { label: 'Payments', to: '/admin/payments', icon: CreditCard },
       { label: 'Customers', to: '/admin/customers', icon: Users },
       { label: 'Banners & Content', to: '/admin/banners', icon: Image },
     ],
